@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "677102714189",
+    "project_id": "pngec-provincial-app-eb528",
+    "storage_bucket": "pngec-provincial-app-eb528.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:677102714189:android:8c7c65f2e18c0ce3a6cb04",
+        "android_client_info": {
+          "package_name": "com.pngelectoral"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "677102714189-sm375pg6tab8g49l0oejut6a5ch67m08.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBxuOHT7AeXnHsf6o6Xnxr1v4WUF5GstyM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "677102714189-sm375pg6tab8g49l0oejut6a5ch67m08.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
