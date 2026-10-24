@@ -1,1 +1,45 @@
-build
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Built binaries & intermediate classes
+*.class
+
+# Log files
+*.log
+hs_err_pid*.log
+
+# Android Studio & IntelliJ IDEA
+.idea/
+!.idea/copyright/
+!.idea/codeStyles/
+*.iml
+.gradle/
+.kotlin/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Gradle build outputs
+build/
+app/build/
+**/build/
+app/dev/
+app/training/
+app/production/
+
+# Sensitive credentials, signing keystores & local properties
+local.properties
+**/local.properties
+keypassword
+*.jks
+*.keystore
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Generated documentation/exports
+*.docx
