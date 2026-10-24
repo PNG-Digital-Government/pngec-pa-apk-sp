@@ -387,23 +387,22 @@
             tools:replace="android:authorities">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/provider_paths"
+                android:resource="@xml/file_paths"
                 tools:replace="android:resource" />
         </provider>
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileProvider"
+        <service
+            android:name=".datasync.DownloadPreliminaryRollSyncService"
             android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-        <service android:name=".datasync.DownloadPreliminaryRollSyncService" />
-        <service android:name=".datasync.DownloadGeoStructureDataSyncService" />
-        <service android:name=".datasync.DownloadNewVotersSyncService" />
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".datasync.DownloadGeoStructureDataSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".datasync.DownloadNewVotersSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>
