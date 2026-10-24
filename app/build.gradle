@@ -6,6 +6,17 @@ apply plugin: 'com.google.gms.google-services'
 // Apply the Crashlytics Gradle plugin
 apply plugin: 'com.google.firebase.crashlytics'
 
+// Load properties from local.properties (git-ignored)
+Properties localProperties = new Properties()
+File localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+
+// URL variables reading from Environment Variables -> local.properties -> Fallback Defaults
+def devBaseUrl = System.getenv("DEV_BASE_URL") ?: localProperties.getProperty("DEV_BASE_URL") ?: "http://20.231.26.70:5003/api/mobile/"
+def trainingBaseUrl = System.getenv("TRAINING_BASE_URL") ?: localProperties.getProperty("TRAINING_BASE_URL") ?: "http://20.231.26.70:5003/api/mobile/"
+def productionBaseUrl = System.getenv("PRODUCTION_BASE_URL") ?: localProperties.getProperty("PRODUCTION_BASE_URL") ?: "http://15.135.212.237:5002/api/mobile/"
 
 android {
     compileSdkVersion 33
@@ -36,23 +47,19 @@ android {
         dev {
             archivesBaseName = "PNGEC" + "$defaultConfig.versionName" + "($defaultConfig.versionCode)_" + getDate()
             dimension 'default'
-            buildConfigField "String", "BASE_URL", "\"http://20.231.26.70:5003/api/mobile/\""
+            buildConfigField "String", "BASE_URL", "\"$devBaseUrl\""
         }
 
         training {
             archivesBaseName = "PNGEC" + "$defaultConfig.versionName" + "($defaultConfig.versionCode)_" + getDate()
             dimension 'default'
-            buildConfigField "String", "BASE_URL", "\"http://20.231.26.70:5003/api/mobile/\""
+            buildConfigField "String", "BASE_URL", "\"$trainingBaseUrl\""
         }
-
 
         production {
             archivesBaseName = "PNGEC" + "$defaultConfig.versionName" + "($defaultConfig.versionCode)_" + getDate()
             dimension 'default'
-            //Azure cs
-            //buildConfigField "String", "BASE_URL", "\"http://20.231.26.70:5002/api/mobile/\""
-            //Added AWS Address for testing 12-10-2026
-            buildConfigField "String", "BASE_URL", "\"15.135.212.237:5002/api/mobile/\""
+            buildConfigField "String", "BASE_URL", "\"$productionBaseUrl\""
         }
     }
 
