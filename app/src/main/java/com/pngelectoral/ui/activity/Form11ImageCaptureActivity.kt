@@ -22,7 +22,6 @@ import com.karumi.dexter.listener.PermissionRequest
 import com.karumi.dexter.listener.multi.MultiplePermissionsListener
 import com.pngelectoral.BuildConfig
 import com.pngelectoral.Form11ImageHelper.ScopedMediaPicker
-import com.pngelectoral.Form11ImageHelper.ScopedMediaPicker.Companion.RES_IMAGE
 import com.pngelectoral.R
 import com.pngelectoral.base.BaseActivity
 import com.pngelectoral.cropper.CropImage
@@ -46,9 +45,7 @@ class Form11ImageCaptureActivity : BaseActivity() {
     var voterDetailsResponse: VotersList = VotersList()
 
     private val scopedMediaPicker by lazy {
-        ScopedMediaPicker(
-            activity = this,
-        )
+        ScopedMediaPicker(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,7 +72,7 @@ class Form11ImageCaptureActivity : BaseActivity() {
     private fun captureForm11Image() {
 
         scopedMediaPicker.startMediaPicker(
-            mediaType = ScopedMediaPicker.MEDIA_TYPE_IMAGE
+            ScopedMediaPicker.MEDIA_TYPE_IMAGE
         ) { pathList, type ->
             when (type) {
                 ScopedMediaPicker.MEDIA_TYPE_IMAGE -> {
@@ -196,7 +193,7 @@ class Form11ImageCaptureActivity : BaseActivity() {
             } else {
                 finish()
             }
-        } else if(requestCode == RES_IMAGE){
+        } else if(requestCode == ScopedMediaPicker.RES_IMAGE){
             if (resultCode == Activity.RESULT_OK) {
                 scopedMediaPicker.onActivityResult(requestCode, resultCode, data)
             }

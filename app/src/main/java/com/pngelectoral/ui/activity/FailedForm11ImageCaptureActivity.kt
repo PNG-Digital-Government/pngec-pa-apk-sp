@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.databinding.DataBindingUtil
 import androidx.lifecycle.ViewModelProvider
 import com.pngelectoral.Form11ImageHelper.ScopedMediaPicker
-import com.pngelectoral.Form11ImageHelper.ScopedMediaPicker.Companion.RES_IMAGE
 import com.pngelectoral.R
 import com.pngelectoral.base.BaseActivity
 import com.pngelectoral.cropper.CropImage
@@ -25,9 +24,7 @@ class FailedForm11ImageCaptureActivity : BaseActivity() {
     private var localImagePath: String? = null
 
     private val scopedMediaPicker by lazy {
-        ScopedMediaPicker(
-            activity = this,
-        )
+        ScopedMediaPicker(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,7 +43,7 @@ class FailedForm11ImageCaptureActivity : BaseActivity() {
     private fun captureForm11Image() {
 
         scopedMediaPicker.startMediaPicker(
-            mediaType = ScopedMediaPicker.MEDIA_TYPE_IMAGE
+            ScopedMediaPicker.MEDIA_TYPE_IMAGE
         ) { pathList, type ->
             when (type) {
                 ScopedMediaPicker.MEDIA_TYPE_IMAGE -> {
@@ -87,7 +84,7 @@ class FailedForm11ImageCaptureActivity : BaseActivity() {
             } else {
                 finish()
             }
-        } else if (requestCode == RES_IMAGE) {
+        } else if (requestCode == ScopedMediaPicker.RES_IMAGE) {
             if (resultCode == Activity.RESULT_OK) {
                 scopedMediaPicker.onActivityResult(requestCode, resultCode, data)
             } else {

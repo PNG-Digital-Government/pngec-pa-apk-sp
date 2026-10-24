@@ -1,4 +1,6 @@
 
+package com.pngelectoral.Form11ImageHelper
+
 import android.content.Context
 import android.os.Build
 import android.os.Environment
@@ -143,11 +145,5 @@ class FilePaths(val context: Context) {
         val endIndex = Math.min(lastQMPos, lastHashPos)
         val fileName = url.substring(startIndex, endIndex)
         return fileName
-    }
-}
-
-fun String?.ifNotBlank(func: (String) -> Unit) {
-    if (this != null && this.trim().isNotEmpty()) {
-        func(this)
     }
 }
