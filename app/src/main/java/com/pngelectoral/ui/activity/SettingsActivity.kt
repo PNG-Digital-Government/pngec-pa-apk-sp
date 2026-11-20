@@ -770,13 +770,8 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
             bindingSelectWardForWorkingRollFilter?.etLocation?.text = locationName
         }
 
-        if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_LLG, "").isNotEmpty()) {
-            bindingSelectWardForWorkingRollFilter?.ivLLG?.visibility = View.GONE
-        }
-
-        if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "").isNotEmpty()) {
-            bindingSelectWardForWorkingRollFilter?.ivWard?.visibility = View.GONE
-        }
+        bindingSelectWardForWorkingRollFilter?.ivLLG?.visibility = View.VISIBLE
+        bindingSelectWardForWorkingRollFilter?.ivWard?.visibility = View.VISIBLE
 
         if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "") == ApiConstants.ROLE_DPO) {
             if (provinceName == "NATIONAL CAPITAL DISTRICT") {
@@ -789,26 +784,22 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
         }
 
         bindingSelectWardForWorkingRollFilter?.rlLLG?.setOnClickListener {
-            if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_LLG, "").isEmpty()) {
-                CommonMethods.showProgress(this)
-                getLLGListUsingCoRoutines(true)
-            }
+            CommonMethods.showProgress(this)
+            getLLGListUsingCoRoutines(true)
         }
 
         bindingSelectWardForWorkingRollFilter?.rlWard?.setOnClickListener {
-            if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "").isEmpty()) {
-                if (bindingSelectWardForWorkingRollFilter?.etLLG?.text.toString().isEmpty()) {
-                    showAlertMessage(
-                        "Please select llg"
-                    )
-                } else {
-                    if (llgListArray!!.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etLLG?.tag != null)
-                        llgId =
-                            llgListArray!![bindingSelectWardForWorkingRollFilter?.etLLG?.tag as Int].llgId
+            if (bindingSelectWardForWorkingRollFilter?.etLLG?.text.toString().isEmpty()) {
+                showAlertMessage(
+                    "Please select llg"
+                )
+            } else {
+                if (llgListArray != null && llgListArray!!.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etLLG?.tag != null)
+                    llgId =
+                        llgListArray!![bindingSelectWardForWorkingRollFilter?.etLLG?.tag as Int].llgId
 
-                    CommonMethods.showProgress(this)
-                    getWardNoAndNameListUsingCoRoutines(true)
-                }
+                CommonMethods.showProgress(this)
+                getWardNoAndNameListUsingCoRoutines(true)
             }
         }
 
@@ -1019,6 +1010,11 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
 
                     "WardNoAndName" -> {
                         wardId = wardNoAndNameArray!![clickItem].wardId
+                        wardName = wardNoAndNameArray!![clickItem].wardName ?: ""
+                        wardNumber = wardNoAndNameArray!![clickItem].wardNumber ?: 0
+                        wardNoAndName = singleChoiceItems[clickItem]
+                        bindingSelectWardForWorkingRollFilter?.etWard?.text = singleChoiceItems[clickItem]
+
                         bindingSelectWardForWorkingRollFilter?.etLocation?.tag = null
                         bindingSelectWardForWorkingRollFilter?.etLocation?.text = ""
                         locationArray?.clear()
@@ -1065,17 +1061,19 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
     private fun saveWorkingRollFilterValues() {
 
         llgName = bindingSelectWardForWorkingRollFilter?.etLLG?.text.toString()
-        if (llgListArray!!.isNotEmpty() && llgName.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etLLG?.tag != null
-        ) {
+        if (llgListArray != null && llgListArray!!.isNotEmpty() && llgName.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etLLG?.tag != null) {
             llgId = llgListArray!![bindingSelectWardForWorkingRollFilter?.etLLG?.tag as Int].llgId
         }
 
         wardNoAndName = bindingSelectWardForWorkingRollFilter?.etWard?.text.toString()
-        if (wardNoAndNameArray!!.isNotEmpty() && wardNoAndName.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etWard?.tag != null) {
+        if (wardNoAndNameArray != null && wardNoAndNameArray!!.isNotEmpty() && wardNoAndName.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etWard?.tag != null) {
             wardId =
                 wardNoAndNameArray!![bindingSelectWardForWorkingRollFilter?.etWard?.tag as Int].wardId
             wardName =
-                wardNoAndNameArray!![bindingSelectWardForWorkingRollFilter?.etWard?.tag as Int].wardName
+                wardNoAndNameArray!![bindingSelectWardForWorkingRollFilter?.etWard?.tag as Int].wardName ?: ""
+        }
+        if (wardName.isEmpty() && wardNoAndName.isNotEmpty()) {
+            wardName = wardNoAndName
         }
 
         when {
@@ -1244,21 +1242,14 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                 securedSharedPreferenceWrapper.getInt(ApiConstants.PRELIMINARY_ROLL_LLG_ID, 0)
         }
 
-        if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "").isNotEmpty()) {
-            bindingDownloadPreliminaryDialog?.ivWard?.visibility = View.GONE
-            bindingDownloadPreliminaryDialog?.etWard?.text =
-                securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "")
-            downloadPreliminarywardId =
-                securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_WARD_ID, 0)
-        } else {
-            bindingDownloadPreliminaryDialog?.etWard?.text =
-                securedSharedPreferenceWrapper.getString(
-                    ApiConstants.PRELIMINARY_ROLL_WARD_NAME,
-                    ""
-                )
-            downloadPreliminarywardId =
-                securedSharedPreferenceWrapper.getInt(ApiConstants.PRELIMINARY_ROLL_WARD_ID, 0)
-        }
+        bindingDownloadPreliminaryDialog?.ivLLG?.visibility = View.VISIBLE
+        bindingDownloadPreliminaryDialog?.ivWard?.visibility = View.VISIBLE
+
+        val defaultWard = securedSharedPreferenceWrapper.getString(ApiConstants.PRELIMINARY_ROLL_WARD_NAME, "")
+            .ifEmpty { securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "") }
+        bindingDownloadPreliminaryDialog?.etWard?.text = defaultWard
+        downloadPreliminarywardId = securedSharedPreferenceWrapper.getInt(ApiConstants.PRELIMINARY_ROLL_WARD_ID, 0)
+            .takeIf { it != 0 } ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_WARD_ID, 0)
 
         bindingDownloadPreliminaryDialog?.etLocation?.text =
             securedSharedPreferenceWrapper.getString(
@@ -1269,40 +1260,32 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
             securedSharedPreferenceWrapper.getInt(ApiConstants.PRELIMINARY_ROLL_LOCATION_ID, 0)
 
         bindingDownloadPreliminaryDialog?.rlLLG?.setOnClickListener {
-            if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_LLG, "").isEmpty()) {
-                CommonMethods.showProgress(this)
-                if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_DPO){
-                    getLLGListUsingCoRoutines(false)
-                }else{
-                    getMKALlgListFromDB()
-                }
+            CommonMethods.showProgress(this)
+            if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_DPO){
+                getLLGListUsingCoRoutines(false)
+            }else{
+                getMKALlgListFromDB()
             }
         }
 
         bindingDownloadPreliminaryDialog?.rlWard?.setOnClickListener {
+            if (bindingDownloadPreliminaryDialog?.etLLG?.text.toString().isEmpty()) {
+                showAlertMessage(
+                    "Please select llg"
+                )
+            } else {
+                if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_DPO){
+                    if (llgListArray != null && llgListArray!!.isNotEmpty() && bindingDownloadPreliminaryDialog?.etLLG?.tag != null)
+                        downloadPreliminaryllgId =
+                            llgListArray!![bindingDownloadPreliminaryDialog?.etLLG?.tag as Int].llgId
 
-            if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "").isEmpty()) {
-
-                if (bindingDownloadPreliminaryDialog?.etLLG?.text.toString().isEmpty()) {
-                    showAlertMessage(
-                        "Please select llg"
-                    )
-                } else {
-                    if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_DPO){
-                        if (llgListArray!!.isNotEmpty() && bindingDownloadPreliminaryDialog?.etLLG?.tag != null)
-                            downloadPreliminaryllgId =
-                                llgListArray!![bindingDownloadPreliminaryDialog?.etLLG?.tag as Int].llgId
-
-                        CommonMethods.showProgress(this)
-                        getWardNoAndNameListUsingCoRoutinesForPreliminaryDownload()
-                    }else{
-                        CommonMethods.showProgress(this)
-                        getMKAWardList()
-                    }
+                    CommonMethods.showProgress(this)
+                    getWardNoAndNameListUsingCoRoutinesForPreliminaryDownload()
+                }else{
+                    CommonMethods.showProgress(this)
+                    getMKAWardList()
                 }
             }
-
-
         }
 
         bindingDownloadPreliminaryDialog?.rlLocation?.setOnClickListener {

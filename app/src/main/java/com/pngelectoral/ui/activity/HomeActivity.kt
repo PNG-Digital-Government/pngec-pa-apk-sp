@@ -329,37 +329,23 @@ class HomeActivity : BaseActivity(), CoroutineScope {
             }
 
             getString(R.string.working_roll_mka) -> {
-                val intent = Intent(this, WardRollVoterListActivity::class.java)
-                /*if (provinceName == "NATIONAL CAPITAL DISTRICT") {
-                    intent.putExtra(ApiConstants.FILTER_TYPE,ApiConstants.PNGEC_GEO_STRUCTURE)
-                    startActivity(intent)
-                    if (securedSharedPreferenceWrapper.getString(
-                            ApiConstants.DPO_WORKING_ROLL_MKA_LOCATION,
-                            ""
-                        ).isNotEmpty()
-                    ){
-                        intent.putExtra(ApiConstants.FILTER_TYPE,ApiConstants.MKA_GEO_STRUCTURE)
-                        startActivity(intent)
-                    }
-                    else
-                        showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_location_using_working_roll_filter_in_settings_menu))
-                } else {
-                    if (securedSharedPreferenceWrapper.getString(
-                            ApiConstants.DPO_WORKING_ROLL_WARD,
-                            ""
-                        ).isNotEmpty()
-                    ){
-                        intent.putExtra(ApiConstants.FILTER_TYPE,ApiConstants.MKA_GEO_STRUCTURE)
-                        startActivity(intent)
-                    }
-                    else
-                        showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
-                }*/
-                if (securedSharedPreferenceWrapper.getString(
+                val currentProvince = provinceName?.uppercase() ?: ""
+                val currentRole = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+                if (currentRole != ApiConstants.ROLE_MKA && !currentProvince.contains("NATIONAL CAPITAL") && !currentProvince.contains("NCD")) {
+                    alert {
+                        title = getString(R.string.app_name)
+                        message = "Working Roll MKA is only applicable for Motu-Koitabu Assembly (National Capital District). Please use Working Roll PNGEC."
+                        okButton { it.dismiss() }
+                    }.show()
+                } else if (securedSharedPreferenceWrapper.getString(
                         ApiConstants.DPO_WORKING_ROLL_WARD,
+                        ""
+                    ).isNotEmpty() || securedSharedPreferenceWrapper.getString(
+                        ApiConstants.DPO_WORKING_ROLL_MKA_WARD,
                         ""
                     ).isNotEmpty()
                 ){
+                    val intent = Intent(this, WardRollVoterListActivity::class.java)
                     intent.putExtra(ApiConstants.FILTER_TYPE,ApiConstants.MKA_GEO_STRUCTURE)
                     startActivity(intent)
                 }

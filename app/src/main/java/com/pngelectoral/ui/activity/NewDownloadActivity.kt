@@ -225,12 +225,17 @@ class NewDownloadActivity : BaseActivity(), CoroutineScope {
                     requestCode: Int,
                     mResponse: DownloadVotersListModel
                 ) {
-                    if (mResponse.status == true) {
+                    CommonMethods.hideProgress()
+                    if (mResponse.status == true && !mResponse.message.isNullOrBlank() && mResponse.message!!.startsWith("http")) {
                         val url = mResponse.message
                         downloadFile(url)
                     } else {
-                        mResponse.message?.let { showAlertMessage(it) }
-                        CommonMethods.hideProgress()
+                        val errMsg = if (!mResponse.message.isNullOrBlank()) {
+                            mResponse.message!!
+                        } else {
+                            "No voter records found on server for your assigned district. Please ensure the roll data is populated on the server."
+                        }
+                        showAlertMessage(errMsg)
                     }
                 }
 
@@ -246,10 +251,30 @@ class NewDownloadActivity : BaseActivity(), CoroutineScope {
     }
 
     var zipFilePath = ""
-    private fun downloadFile(url: String?) {
+    private fun downloadFile(rawUrl: String?) {
         CommonMethods.hideProgress()
+        if (rawUrl.isNullOrBlank() || !rawUrl.startsWith("http")) {
+            showAlertMessage("Invalid voter list download URL received from server.")
+            return
+        }
+        val safeRawUrl: String = rawUrl
+        var targetUrl: String = safeRawUrl
+        try {
+            val baseHost = java.net.URI(com.pngelectoral.BuildConfig.BASE_URL).host
+            val uri = java.net.URI(safeRawUrl)
+            if (baseHost != null && uri.host != null && uri.host != baseHost) {
+                val portStr = if (uri.port > 0) ":${uri.port}" else ""
+                targetUrl = "${uri.scheme}://${baseHost}${portStr}${uri.rawPath}"
+                if (!uri.rawQuery.isNullOrEmpty()) {
+                    targetUrl += "?${uri.rawQuery}"
+                }
+            }
+        } catch (e: Exception) {
+            targetUrl = safeRawUrl
+        }
+        val url: String = targetUrl
         showFileDownloadProgressDialog()
-        val fileName: String = url!!.substring(url.lastIndexOf('/') + 1)
+        val fileName: String = url.substring(url.lastIndexOf('/') + 1)
         val folder = File("${getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)}")
         if (!folder.exists()) {
             folder.mkdirs()
@@ -265,6 +290,7 @@ class NewDownloadActivity : BaseActivity(), CoroutineScope {
         file.createNewFile()
 
         launch(Dispatchers.IO) {
+            var downloadSuccess = false
             try {
                 var count: Int
                 val u = URL(url)
@@ -290,61 +316,73 @@ class NewDownloadActivity : BaseActivity(), CoroutineScope {
                 output.close()
                 input.close()
                 conn.disconnect()
+                downloadSuccess = file.exists() && file.length() > 0
             } catch (e: Exception) {
                 Log.e("FILE_DOWNLOADER", "downloadFileException ==> " + e.localizedMessage, e)
+                downloadSuccess = false
             }
 
-
-            //UnZipping the downloaded file
-            try {
-                val unZipFileFolder =
-                    File(
-                        folder,
-                        fileName.split(".")[0]
-                    )
-
-                if (!unZipFileFolder.exists()) {
-                    unZipFileFolder.mkdirs()
-                } else {
-                    unZipFileFolder.delete()
-                    unZipFileFolder.mkdirs()
-                }
-                val location = unZipFileFolder.absolutePath
-                zipFilePath = location
+            var unzippedCount = 0
+            if (downloadSuccess) {
+                //UnZipping the downloaded file
                 try {
-                    val inputStream = FileInputStream(file)
-                    val zipStream = ZipInputStream(inputStream)
-                    var zEntry: ZipEntry? = null
-                    while (zipStream.nextEntry.also { zEntry = it } != null) {
-                        if (zEntry!!.isDirectory) {
-                            handleDirectory(zEntry!!.name, location)
-                        } else {
-                            val fout = FileOutputStream(
-                                location + "/" + zEntry!!.name
-                            )
-                            val bufout = BufferedOutputStream(fout)
-                            val buffer = ByteArray(1024)
-                            var read = 0
-                            while (zipStream.read(buffer).also { read = it } != -1) {
-                                bufout.write(buffer, 0, read)
-                            }
-                            zipStream.closeEntry()
-                            bufout.close()
-                            fout.close()
-                        }
+                    val unZipFileFolder =
+                        File(
+                            folder,
+                            fileName.split(".")[0]
+                        )
+
+                    if (!unZipFileFolder.exists()) {
+                        unZipFileFolder.mkdirs()
+                    } else {
+                        unZipFileFolder.delete()
+                        unZipFileFolder.mkdirs()
                     }
-                    zipStream.close()
-                } catch (e: java.lang.Exception) {
+                    val location = unZipFileFolder.absolutePath
+                    zipFilePath = location
+                    try {
+                        val inputStream = FileInputStream(file)
+                        val zipStream = ZipInputStream(inputStream)
+                        var zEntry: ZipEntry? = null
+                        while (zipStream.nextEntry.also { zEntry = it } != null) {
+                            if (zEntry!!.isDirectory) {
+                                handleDirectory(zEntry!!.name, location)
+                            } else {
+                                val fout = FileOutputStream(
+                                    location + "/" + zEntry!!.name
+                                )
+                                val bufout = BufferedOutputStream(fout)
+                                val buffer = ByteArray(1024)
+                                var read = 0
+                                while (zipStream.read(buffer).also { read = it } != -1) {
+                                    bufout.write(buffer, 0, read)
+                                }
+                                zipStream.closeEntry()
+                                bufout.close()
+                                fout.close()
+                                unzippedCount++
+                            }
+                        }
+                        zipStream.close()
+                    } catch (e: java.lang.Exception) {
+                        e.printStackTrace()
+                    }
+
+
+                } catch (e: Exception) {
                     e.printStackTrace()
                 }
-
-
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
 
-            val intent = Intent(ApiConstants.FILE_DOWNLOADED)
-            sendBroadcast(intent)
+            if (downloadSuccess && unzippedCount > 0) {
+                val intent = Intent(ApiConstants.FILE_DOWNLOADED)
+                sendBroadcast(intent)
+            } else {
+                withContext(Dispatchers.Main) {
+                    mFileDownloadProgressDialog?.dismiss()
+                    showAlertMessage("Failed to download or extract voter records from server. Please verify server data exists.")
+                }
+            }
         }
     }
 

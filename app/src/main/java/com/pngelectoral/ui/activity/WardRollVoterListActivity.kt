@@ -188,22 +188,27 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
             DatabaseClient.getInstance(this).appDatabase
 
         // GEO LOCATION ID'S
-        filterRegionId = loggedInDPOUserData.region.toIntOrNull() ?: 4
-        filterProvinceId = loggedInDPOUserData.province.toIntOrNull() ?: 13
+        filterRegionId = loggedInDPOUserData.region.toIntOrNull()
+            ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_REGION_ID, 0)
+        filterProvinceId = loggedInDPOUserData.province.toIntOrNull()
+            ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_PROVINCE_ID, 0)
         if (securedSharedPreferenceWrapper.getString(
                 ApiConstants.ROLE,
                 ""
             ) == ApiConstants.ROLE_MKA
         ) {
             if (filterType == ApiConstants.PNGEC_GEO_STRUCTURE) {
-                filterDistrictId = loggedInDPOUserData.district.toIntOrNull()?.takeIf { it != 0 } ?: 58
-                filterMkaDistrictId = loggedInDPOUserData.mkaDistrict.toIntOrNull()?.takeIf { it != 0 } ?: 1
+                filterDistrictId = loggedInDPOUserData.district.toIntOrNull()?.takeIf { it != 0 }
+                    ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_DISTRICT_ID, 0)
+                filterMkaDistrictId = (loggedInDPOUserData.mkaDistrict as? String)?.toIntOrNull()?.takeIf { it != 0 } ?: 1
                 val prefLLG = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
-                filterLLGId = if (prefLLG != 0) prefLLG else (loggedInDPOUserData.llg.toIntOrNull()?.takeIf { it != 0 } ?: 248)
-                filterMkaLLGId = loggedInDPOUserData.mkallg.toIntOrNull()?.takeIf { it != 0 } ?: 1
+                filterLLGId = if (prefLLG != 0) prefLLG else (loggedInDPOUserData.llg.toIntOrNull()?.takeIf { it != 0 }
+                    ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_LLG_ID, 0))
+                filterMkaLLGId = (loggedInDPOUserData.mkallg as? String)?.toIntOrNull()?.takeIf { it != 0 } ?: 1
                 val prefWard = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
-                filterWardId = if (prefWard != 0) prefWard else (loggedInDPOUserData.ward.toIntOrNull()?.takeIf { it != 0 } ?: 5810)
-                filterMkaWardId = loggedInDPOUserData.mkaWard.toIntOrNull()?.takeIf { it != 0 } ?: 1
+                filterWardId = if (prefWard != 0) prefWard else (loggedInDPOUserData.ward.toIntOrNull()?.takeIf { it != 0 }
+                    ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_WARD_ID, 0))
+                filterMkaWardId = (loggedInDPOUserData.mkaWard as? String)?.toIntOrNull()?.takeIf { it != 0 } ?: 1
                 filterLocationId =
                     if (securedSharedPreferenceWrapper.getString(
                             ApiConstants.DPO_WORKING_ROLL_LOCATION,
@@ -233,14 +238,14 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
                     else
                         ApiConstants.HOME_FILTER_LOCATION
             } else {
-                val mkaDist = loggedInDPOUserData.mkaDistrict.toIntOrNull()?.takeIf { it != 0 } ?: 1
+                val mkaDist = (loggedInDPOUserData.mkaDistrict as? String)?.toIntOrNull()?.takeIf { it != 0 } ?: 1
                 filterDistrictId = mkaDist
                 val prefMkaLLG = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_MKA_LLG_ID, 0)
                 val prefLLG = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
-                filterLLGId = if (prefMkaLLG != 0) prefMkaLLG else if (prefLLG != 0) prefLLG else (loggedInDPOUserData.mkallg.toIntOrNull()?.takeIf { it != 0 } ?: 1)
+                filterLLGId = if (prefMkaLLG != 0) prefMkaLLG else if (prefLLG != 0) prefLLG else ((loggedInDPOUserData.mkallg as? String)?.toIntOrNull()?.takeIf { it != 0 } ?: 1)
                 val prefMkaWard = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_MKA_WARD_ID, 0)
                 val prefWard = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
-                filterWardId = if (prefMkaWard != 0) prefMkaWard else if (prefWard != 0) prefWard else (loggedInDPOUserData.mkaWard.toIntOrNull()?.takeIf { it != 0 } ?: 1)
+                filterWardId = if (prefMkaWard != 0) prefMkaWard else if (prefWard != 0) prefWard else ((loggedInDPOUserData.mkaWard as? String)?.toIntOrNull()?.takeIf { it != 0 } ?: 1)
                 filterLocationId =
                     if (securedSharedPreferenceWrapper.getString(
                             ApiConstants.DPO_WORKING_ROLL_MKA_LOCATION,
@@ -272,11 +277,15 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
                         ApiConstants.HOME_FILTER_MKA_LOCATION
             }
         } else {
-            filterDistrictId = loggedInDPOUserData.district.toIntOrNull()?.takeIf { it != 0 } ?: 58
+            val dId = loggedInDPOUserData.district.toIntOrNull()?.takeIf { it != 0 }
+                ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_DISTRICT_ID, 0)
+            filterDistrictId = dId
             val prefLLG = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
-            filterLLGId = if (prefLLG != 0) prefLLG else (loggedInDPOUserData.llg.toIntOrNull()?.takeIf { it != 0 } ?: 248)
+            filterLLGId = if (prefLLG != 0) prefLLG else (loggedInDPOUserData.llg.toIntOrNull()?.takeIf { it != 0 }
+                ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_LLG_ID, 0))
             val prefWard = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
-            filterWardId = if (prefWard != 0) prefWard else (loggedInDPOUserData.ward.toIntOrNull()?.takeIf { it != 0 } ?: 5810)
+            filterWardId = if (prefWard != 0) prefWard else (loggedInDPOUserData.ward.toIntOrNull()?.takeIf { it != 0 }
+                ?: securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_WARD_ID, 0))
             filterLocationId =
                 if (securedSharedPreferenceWrapper.getString(
                         ApiConstants.DPO_WORKING_ROLL_LOCATION,
@@ -291,7 +300,7 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
                 else
                     ApiConstants.HOME_FILTER_LOCATION_ID
             val savedWard = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "")
-            filterWardName = if (savedWard.isNotEmpty()) savedWard else (loggedInDPOUserData.wardName ?: "Ward 1")
+            filterWardName = if (savedWard.isNotEmpty()) savedWard else (loggedInDPOUserData.wardName ?: "")
             filterLocationName =
                 if (securedSharedPreferenceWrapper.getString(
                         ApiConstants.DPO_WORKING_ROLL_LOCATION,
@@ -327,6 +336,9 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
         launch(Dispatchers.Main) {
             val result: List<VotersList>? = withContext(Dispatchers.IO) {
                 var list = getFilteredVotersList()
+                if (list.isNullOrEmpty() && filterWardId != 0) {
+                    list = dataBaseInstance.votersListDao().getDuplicateWardFilteredVotersList(filterWardId)
+                }
                 if (list.isNullOrEmpty()) {
                     list = dataBaseInstance.votersListDao().all
                 }
@@ -2133,7 +2145,7 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
         var mkaLlgArray = ArrayList<MKAGeoListModel.GeoListData.LlG>()
         if (llgResult.isNotEmpty())
             mkaLlgArray = Gson().fromJson<ArrayList<MKAGeoListModel.GeoListData.LlG>>(
-                llgResult.single().llGs ?: "",
+                llgResult.firstOrNull()?.llGs ?: "",
                 object : TypeToken<ArrayList<MKAGeoListModel.GeoListData.LlG>?>() {}.type
             ) ?: kotlin.run { arrayListOf() }
         val wardResult = mkaLlgArray.filter { llg ->
@@ -2141,13 +2153,13 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
         }
         val mkaWardArray = ArrayList<MKAGeoListModel.GeoListData.LlG.Ward>()
         if (wardResult.isNotEmpty())
-            mkaWardArray.addAll(wardResult.single().wards ?: arrayListOf())
+            mkaWardArray.addAll(wardResult.firstOrNull()?.wards ?: arrayListOf())
         val locationResult = mkaWardArray.filter { llg ->
             llg.wardId == filterWardId
         }
         mkaLocationArray.clear()
         if (locationResult.isNotEmpty())
-            mkaLocationArray.addAll(locationResult.single().locations ?: arrayListOf())
+            mkaLocationArray.addAll(locationResult.firstOrNull()?.locations ?: arrayListOf())
         return mkaLocationArray
     }
 
