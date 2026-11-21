@@ -167,84 +167,15 @@ class NewDownloadActivity : BaseActivity(), CoroutineScope {
                 }.show()
         }
 
-    }
 
-    private fun requestPermission() {
-        val permissionsList: MutableList<String> = java.util.ArrayList()
-        permissionsList.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        permissionsList.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
-        Dexter.withActivity(this)
-            .withPermissions(permissionsList)
-            .withListener(object : MultiplePermissionsListener {
-                override fun onPermissionsChecked(report: MultiplePermissionsReport) {
-                    if (report.areAllPermissionsGranted()) {
-                        checkManageAllPermission()
-                    }
-                    if (report.isAnyPermissionPermanentlyDenied) {
-                        CommonMethods.showSettingsDialog(this@NewDownloadActivity)
-                    }
-                }
-
-                override fun onPermissionRationaleShouldBeShown(
-                    permissions: List<PermissionRequest>,
-                    token: PermissionToken
-                ) {
-                    token.continuePermissionRequest()
-                }
-            }).withErrorListener { }
-            .onSameThread()
-            .check()
-    }
-
-    private fun checkManageAllPermission() {
-        if (CommonMethods.checkInternetConnection(application)) {
-//            showDownloadProgressDialog()
-            CommonMethods.showProgress(this)
-            callDownloadVotersListFile()
-        } else {
-            showAlertMessage("Please check internet connection and try again.")
-        }
-    }
-
-    private fun callDownloadVotersListFile() {
-        val downloadVotersObject = JsonObject()
-        downloadVotersObject.addProperty(ApiConstants.UserId, loggedInDPOUserData.userId)
-
-        val call =
-            ApiClient.getVotersRetrofitInterface()
-                ?.callDownloadVotersFileAPI(downloadVotersObject)
-
-        WSClient<DownloadVotersListModel>().request(
-            this,
-            ApiConstants.DPO_DOWNLOAD_VOTERS_LIST,
-            call,
-            object :
-                ISuccessHandler<DownloadVotersListModel> {
-                override fun successResponse(
-                    requestCode: Int,
-                    mResponse: DownloadVotersListModel
-                ) {
-                    CommonMethods.hideProgress()
-                    if (mResponse.status == true && !mResponse.message.isNullOrBlank() && mResponse.message!!.startsWith("http")) {
-                        val url = mResponse.message
-                        downloadFile(url)
-                    } else {
-                        val errMsg = if (!mResponse.message.isNullOrBlank()) {
-                            mResponse.message!!
-                        } else {
-                            "No voter records found on server for your assigned district. Please ensure the roll data is populated on the server."
+                    alert("$message\n\nContinue to Home?") {
+                        okButton {
+                            securedSharedPreferenceWrapper.putBoolean(ApiConstants.DPO_SETUP_COMPLETED, true)
+                            navigateToWardRollScreen()
                         }
-                        showAlertMessage(errMsg)
-                    }
-                }
-
-            },
-            object : IFailureHandler {
-                override fun failureResponse(requestCode: Int, message: String) {
-                    showAlertMessage(message)
-                    CommonMethods.hideProgress()
-//                    mDownloadProgressDialog?.dismiss()
+                        cancelButton { }
+                    }.show()
                 }
             })
 
@@ -380,7 +311,13 @@ class NewDownloadActivity : BaseActivity(), CoroutineScope {
             } else {
                 withContext(Dispatchers.Main) {
                     mFileDownloadProgressDialog?.dismiss()
-                    showAlertMessage("Failed to download or extract voter records from server. Please verify server data exists.")
+                    alert("Failed to download or extract voter records from server. Continue to Home?") {
+                        okButton {
+                            securedSharedPreferenceWrapper.putBoolean(ApiConstants.DPO_SETUP_COMPLETED, true)
+                            navigateToWardRollScreen()
+                        }
+                        cancelButton { }
+                    }.show()
                 }
             }
         }

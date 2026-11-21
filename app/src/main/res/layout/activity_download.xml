@@ -75,20 +75,40 @@
                 </RelativeLayout>
 
 
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btnDownload"
+                <LinearLayout
+                    android:id="@+id/llButtons"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_alignParentBottom="true"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="@dimen/_50ssp"
-                    android:layout_marginBottom="@dimen/_25ssp"
-                    android:background="@color/buttonColor"
-                    android:fontFamily="@font/poppins_semibold"
-                    android:text="@string/download"
-                    android:textAllCaps="false"
-                    android:textColor="@color/colorWhite"
-                    android:textSize="@dimen/_18ssp" />
+                    android:orientation="vertical"
+                    android:layout_marginBottom="@dimen/_25ssp">
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnDownload"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:background="@color/buttonColor"
+                        android:fontFamily="@font/poppins_semibold"
+                        android:text="@string/download"
+                        android:textAllCaps="false"
+                        android:textColor="@color/colorWhite"
+                        android:textSize="@dimen/_18ssp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnSkip"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="@dimen/_10ssp"
+                        android:background="@color/colorBlack"
+                        android:fontFamily="@font/poppins_semibold"
+                        android:text="Skip / Continue to Home"
+                        android:textAllCaps="false"
+                        android:textColor="@color/colorWhite"
+                        android:textSize="@dimen/_16ssp" />
+
+                </LinearLayout>
 
 
             </RelativeLayout>
