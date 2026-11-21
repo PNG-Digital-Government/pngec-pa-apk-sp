@@ -192,6 +192,39 @@
                     </RelativeLayout>
 
                     <RelativeLayout
+                        android:id="@+id/rlDownloadNationwideRoll"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/_10ssp"
+                        android:layout_marginTop="@dimen/_20ssp"
+                        android:layout_marginEnd="@dimen/_10ssp"
+                        android:background="@drawable/voter_details_header_bg"
+                        android:padding="@dimen/_5ssp"
+                        android:visibility="visible">
+
+                        <androidx.appcompat.widget.AppCompatTextView
+                            android:id="@+id/tvNationwideRollStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_vertical"
+                            android:layout_marginStart="@dimen/_5ssp"
+                            android:fontFamily="@font/poppins_semibold"
+                            android:text="Download National Roll (Offline DB)"
+                            android:textColor="@color/voter_details_header_text"
+                            android:textSize="@dimen/_13ssp" />
+
+                        <androidx.appcompat.widget.AppCompatImageView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_alignParentEnd="true"
+                            android:layout_centerVertical="true"
+                            android:layout_marginStart="@dimen/_5ssp"
+                            android:layout_marginEnd="@dimen/_10ssp"
+                            android:src="@drawable/voter_details_header_arrow" />
+
+                    </RelativeLayout>
+
+                    <RelativeLayout
                         android:id="@+id/rlRejected"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

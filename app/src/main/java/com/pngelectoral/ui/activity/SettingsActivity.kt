@@ -354,6 +354,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
         setFooterData()
         setClickListeners()
         callGeoClanListApi()
+        updateNationwideRollUI()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             storagePermissionResultLauncher = registerForActivityResult(
@@ -523,6 +524,10 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
 
         binding?.rlDownloadData?.setOnClickListener {
             showDownloadPreliminaryDialog()
+        }
+
+        binding?.rlDownloadNationwideRoll?.setOnClickListener {
+            promptDownloadNationwideRoll()
         }
 
         binding?.rlDOBAndStatusDiscrepancyReport?.setOnClickListener {
@@ -2505,6 +2510,184 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
             ) { dialog, id -> dialog.cancel() }
         val alert = builder.create()
         alert.show()
+    }
+
+    private fun updateNationwideRollUI() {
+        try {
+            if (com.pngelectoral.data.offline.NationwideRollManager.isInstalled(this)) {
+                val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this)
+                binding?.tvNationwideRollStatus?.text = "National Roll Installed ($sizeMb MB - Tap to update)"
+            } else {
+                binding?.tvNationwideRollStatus?.text = "Download National Roll (Offline DB)"
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun promptDownloadNationwideRoll() {
+        if (!CommonMethods.checkInternetConnection(application)) {
+            showAlertMessage("Please check internet connection and try again.")
+            return
+        }
+
+        val isInstalled = com.pngelectoral.data.offline.NationwideRollManager.isInstalled(this)
+        val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this)
+
+        val message = if (isInstalled) {
+            "Nationwide Roll (Offline DB) is currently installed ($sizeMb MB).\n\nDo you want to re-download and update the latest database from the server?"
+        } else {
+            "Download the complete Nationwide Electoral Roll (SQLite DB) directly to this tablet?\n\nThis enables 100% offline Roll Lookup in remote areas without internet.\n\n(Recommended: Connect to Wi-Fi)"
+        }
+
+        val builder = AlertDialog.Builder(this)
+        builder.setTitle("National Roll (Offline DB)")
+        builder.setMessage(message)
+        builder.setPositiveButton("Download") { dialog, _ ->
+            dialog.dismiss()
+            startNationwideRollDownload()
+        }
+        builder.setNegativeButton("Cancel") { dialog, _ ->
+            dialog.dismiss()
+        }
+        builder.show()
+    }
+
+    private fun startNationwideRollDownload() {
+        val progressDialog = android.app.ProgressDialog(this)
+        progressDialog.setTitle("National Roll Download")
+        progressDialog.setMessage("Connecting to server...")
+        progressDialog.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
+        progressDialog.isIndeterminate = false
+        progressDialog.max = 100
+        progressDialog.setCancelable(false)
+        progressDialog.show()
+
+        launch(Dispatchers.IO) {
+            val targetFile = com.pngelectoral.data.offline.NationwideRollManager.getDefaultStorageFile(this@SettingsActivity)
+            val tempFile = File(targetFile.parentFile, "temp_nationwide_roll.download")
+            val tempZipFile = File(targetFile.parentFile, "temp_nationwide_roll.zip")
+
+            var success = false
+            var errorMsg = ""
+
+            try {
+                val rawBase = com.pngelectoral.BuildConfig.BASE_URL
+                val hostUri = java.net.URI(rawBase)
+                val rootUrl = "${hostUri.scheme}://${hostUri.host}${if (hostUri.port > 0) ":${hostUri.port}" else ""}"
+
+                val candidateUrls = listOf(
+                    "$rootUrl/uploads/offline_roll/pngec_nationwide_roll.zip",
+                    "$rootUrl/uploads/offline_roll/pngec_nationwide_roll.db",
+                    "${rawBase}Voter/DownloadNationwideRoll"
+                )
+
+                var connectedConn: java.net.HttpURLConnection? = null
+                var activeUrl = ""
+
+                for (testUrl in candidateUrls) {
+                    try {
+                        val u = java.net.URL(testUrl)
+                        val conn = u.openConnection() as java.net.HttpURLConnection
+                        conn.requestMethod = "GET"
+                        conn.connectTimeout = 10000
+                        conn.readTimeout = 60000
+                        conn.connect()
+                        if (conn.responseCode in 200..299) {
+                            connectedConn = conn
+                            activeUrl = testUrl
+                            break
+                        } else {
+                            conn.disconnect()
+                        }
+                    } catch (ignored: Exception) {}
+                }
+
+                if (connectedConn == null) {
+                    errorMsg = "National roll database file is not yet available on the server. Please ask admin to run Export-NationwideRollToSqlite.ps1 on the server."
+                } else {
+                    withContext(Dispatchers.Main) {
+                        progressDialog.setMessage("Downloading National Roll...")
+                    }
+
+                    val isZip = activeUrl.endsWith(".zip", ignoreCase = true)
+                    val destination = if (isZip) tempZipFile else tempFile
+                    if (destination.exists()) destination.delete()
+
+                    val contentLength = connectedConn.contentLength.toLong()
+                    val input = java.io.BufferedInputStream(connectedConn.inputStream, 8192)
+                    val output = java.io.FileOutputStream(destination)
+                    val buffer = ByteArray(8192)
+                    var bytesRead: Int
+                    var totalDownloaded: Long = 0
+
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                        totalDownloaded += bytesRead
+                        if (contentLength > 0) {
+                            val progress = ((totalDownloaded * 100) / contentLength).toInt().coerceIn(0, 100)
+                            withContext(Dispatchers.Main) {
+                                progressDialog.progress = progress
+                                progressDialog.setMessage("Downloading National Roll: ${totalDownloaded / (1024 * 1024)} MB / ${contentLength / (1024 * 1024)} MB")
+                            }
+                        } else {
+                            withContext(Dispatchers.Main) {
+                                progressDialog.setMessage("Downloaded: ${totalDownloaded / (1024 * 1024)} MB...")
+                            }
+                        }
+                    }
+
+                    output.flush()
+                    output.close()
+                    input.close()
+                    connectedConn.disconnect()
+
+                    if (isZip) {
+                        withContext(Dispatchers.Main) {
+                            progressDialog.setMessage("Extracting database...")
+                        }
+                        val zis = java.util.zip.ZipInputStream(java.io.BufferedInputStream(java.io.FileInputStream(tempZipFile)))
+                        var ze: java.util.zip.ZipEntry? = zis.nextEntry
+                        while (ze != null) {
+                            if (ze.name.endsWith(".db", ignoreCase = true) || ze.name.contains("pngec_nationwide_roll")) {
+                                if (targetFile.exists()) targetFile.delete()
+                                val fos = java.io.FileOutputStream(targetFile)
+                                val zBuffer = ByteArray(8192)
+                                var zRead: Int
+                                while (zis.read(zBuffer).also { zRead = it } != -1) {
+                                    fos.write(zBuffer, 0, zRead)
+                                }
+                                fos.flush()
+                                fos.close()
+                                break
+                            }
+                            ze = zis.nextEntry
+                        }
+                        zis.close()
+                        tempZipFile.delete()
+                    } else {
+                        if (targetFile.exists()) targetFile.delete()
+                        tempFile.renameTo(targetFile)
+                    }
+
+                    success = targetFile.exists() && targetFile.length() > 0
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                errorMsg = e.localizedMessage ?: "Unexpected download error"
+            }
+
+            withContext(Dispatchers.Main) {
+                progressDialog.dismiss()
+                updateNationwideRollUI()
+                if (success) {
+                    val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this@SettingsActivity)
+                    showAlertMessage("National Electoral Roll downloaded and installed successfully ($sizeMb MB)!\n\nOffline search is now active in Roll Lookup.")
+                } else {
+                    showAlertMessage(if (errorMsg.isNotEmpty()) errorMsg else "Download failed. Please ensure file exists on server.")
+                }
+            }
+        }
     }
 
 

@@ -339,10 +339,10 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
                 if (list.isNullOrEmpty() && filterWardId != 0) {
                     list = dataBaseInstance.votersListDao().getDuplicateWardFilteredVotersList(filterWardId)
                 }
-                if (list.isNullOrEmpty()) {
+                if (list.isNullOrEmpty() && filterWardId == 0) {
                     list = dataBaseInstance.votersListDao().all
                 }
-                list
+                list ?: emptyList()
             }
             allVoterList.clear()
             if (result != null) {

@@ -292,8 +292,8 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
                     )
                 }
                 CommonMethods.hideProgress()
+                transferInVotersList.clear()
                 if (sqliteResults.isNotEmpty()) {
-                    transferInVotersList.clear()
                     for (v in sqliteResults) {
                         val n = NewVotersList()
                         n.electorId = v.electorId
@@ -313,8 +313,11 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
                         transferInVotersList.add(n)
                     }
                     setData()
-                    return@launch
+                } else {
+                    setData()
+                    showAlertMessage("No voters found in offline nationwide roll.")
                 }
+                return@launch
             }
             return
         }
@@ -879,5 +882,10 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
         return similarVoter
     }
 
+    private fun showAlertMessage(alertMessage: String) {
+        alert(alertMessage) {
+            okButton { }
+        }.show()
+    }
 
 }

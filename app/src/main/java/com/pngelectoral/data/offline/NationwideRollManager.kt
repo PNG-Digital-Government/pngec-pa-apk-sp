@@ -55,13 +55,35 @@ object NationwideRollManager {
     }
 
     /**
-     * Validates SHA-256 checksum of the SQLite database against its .sha256 companion file.
+     * Gets default primary file location where in-app downloads save the database.
+     */
+    fun getDefaultStorageFile(context: Context): File {
+        return File(context.getExternalFilesDir(null), DB_FILENAME)
+    }
+
+    /**
+     * Returns true if a valid nationwide roll database exists on storage or SD card.
+     */
+    fun isInstalled(context: Context): Boolean {
+        val f = findNationwideRollFile(context)
+        return f != null && f.exists() && f.length() > 0
+    }
+
+    /**
+     * Returns size in megabytes of the installed nationwide database.
+     */
+    fun getInstalledSizeMb(context: Context): Long {
+        return (findNationwideRollFile(context)?.length() ?: 0L) / (1024L * 1024L)
+    }
+
+    /**
+     * Validates SHA-256 checksum of the SQLite database against its .sha256 companion file if present.
      */
     fun verifyChecksum(dbFile: File): Boolean {
         val checksumFile = File("${dbFile.absolutePath}.sha256")
         if (!checksumFile.exists() || !checksumFile.isFile) {
-            // Must have a valid .sha256 companion file
-            return false
+            // Companion .sha256 file is optional for direct in-app downloads
+            return dbFile.exists() && dbFile.length() > 0
         }
 
         return try {
@@ -120,9 +142,18 @@ object NationwideRollManager {
                 }
                 SearchType.NAME -> {
                     val trimmed = query.trim()
-                    "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
-                            "FROM voterslist WHERE voterName LIKE ? OR lName LIKE ? OR fName LIKE ? LIMIT $limit" to
-                            arrayOf("$trimmed%", "$trimmed%", "$trimmed%")
+                    val parts = trimmed.split("\\s+".toRegex()).filter { it.isNotEmpty() }
+                    if (parts.size >= 2) {
+                        val first = parts[0]
+                        val last = parts.subList(1, parts.size).joinToString(" ")
+                        "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
+                                "FROM voterslist WHERE voterName LIKE ? OR (fName LIKE ? AND lName LIKE ?) OR (lName LIKE ? AND fName LIKE ?) LIMIT $limit" to
+                                arrayOf("%$trimmed%", "$first%", "$last%", "$first%", "$last%")
+                    } else {
+                        "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
+                                "FROM voterslist WHERE voterName LIKE ? OR lName LIKE ? OR fName LIKE ? LIMIT $limit" to
+                                arrayOf("$trimmed%", "$trimmed%", "$trimmed%")
+                    }
                 }
             }
 
