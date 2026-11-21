@@ -29,10 +29,10 @@ object ApiClient {
             builder.addInterceptor(minimalLogging)
         }
 
-        builder.callTimeout(90, TimeUnit.SECONDS)
-        builder.connectTimeout(30, TimeUnit.SECONDS)
-        builder.readTimeout(60, TimeUnit.SECONDS)
-        builder.writeTimeout(60, TimeUnit.SECONDS)
+        builder.callTimeout(300, TimeUnit.SECONDS)
+        builder.connectTimeout(60, TimeUnit.SECONDS)
+        builder.readTimeout(300, TimeUnit.SECONDS)
+        builder.writeTimeout(300, TimeUnit.SECONDS)
         return builder.build()
     }
 
