@@ -82,6 +82,8 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
     var lastNameSearch: String = ""
     var gender: String = ""
     var provinceName = ""
+    var districtName = ""
+    var llgName = ""
     lateinit var dataBaseInstance: AppDatabase
     var provinceFilesPath = "PNG_Province_Files"
     var wardNumber: Int = 0
@@ -118,13 +120,15 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
         districtId = intent.getIntExtra("DistrictId", 0)
         wardId = intent.getIntExtra("WardId", 0)
         llgId = intent.getIntExtra("LLGId", 0)
-        regionName = intent.getStringExtra("RegionName")!!
-        firstNameSearch = intent.getStringExtra("FirstName")!!
-        lastNameSearch = intent.getStringExtra("LastName")!!
-        gender = intent.getStringExtra("Gender")!!
-        provinceName = intent.getStringExtra("ProvinceName")!!
+        regionName = intent.getStringExtra("RegionName") ?: ""
+        firstNameSearch = intent.getStringExtra("FirstName") ?: ""
+        lastNameSearch = intent.getStringExtra("LastName") ?: ""
+        gender = intent.getStringExtra("Gender") ?: ""
+        provinceName = intent.getStringExtra("ProvinceName") ?: ""
+        districtName = intent.getStringExtra("DistrictName") ?: ""
+        llgName = intent.getStringExtra("LLGName") ?: ""
         wardNumber = intent.getIntExtra("WardNumber", 0)
-        wardName = intent.getStringExtra("WardName")!!
+        wardName = intent.getStringExtra("WardName") ?: ""
         zipFilePath = securedSharedPreferenceWrapper.getString(ApiConstants.ZipFilePath, "")
 
         val layoutManager = LinearLayoutManager(this)
@@ -310,6 +314,17 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
                         n.status = v.status
                         n.sevisPassId = v.sevisPassId
                         n.sevisPassStatus = v.sevisPassStatus
+
+                        if (provinceName.isNotEmpty()) n.provinceName = provinceName
+                        if (districtName.isNotEmpty()) {
+                            n.districtName = districtName
+                            n.openElectorate = districtName
+                        }
+                        if (llgName.isNotEmpty()) n.llgName = llgName
+                        if (wardName.isNotEmpty()) {
+                            n.wardName = if (wardNumber > 0) "$wardNumber & $wardName" else wardName
+                        }
+
                         transferInVotersList.add(n)
                     }
                     setData()
@@ -656,13 +671,12 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
                     )!!
 
                 dataBinding?.cvParent?.setOnClickListener {
-                    selectedPos = model?.electorId!!.toInt()
+                    selectedPos = model?.electorId?.toInt() ?: -1
                     dataBinding.cvParent.setBackgroundResource(R.color.lightGrey)
                     navigateToVoterDetailsScreen(model)
-                    notifyDataSetChanged()
                 }
 
-                if (selectedPos == model?.electorId!!.toInt()) {
+                if (selectedPos == (model?.electorId?.toInt() ?: -1)) {
                     dataBinding?.cvParent?.setBackgroundResource(R.color.lightGrey)
                 } else {
                     dataBinding?.cvParent?.setBackgroundResource(R.color.colorWhite)

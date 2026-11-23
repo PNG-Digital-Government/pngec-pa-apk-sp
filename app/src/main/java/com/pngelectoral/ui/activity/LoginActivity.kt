@@ -448,19 +448,14 @@ class LoginActivity : BaseActivity(), CoroutineScope {
     /**Save role type of the user either DPO or MKA*/
     private fun saveRoleTypeOfTheUser(role: String?) {
         when (role) {
-            "1" -> {
-                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE, ApiConstants.ROLE_DPO)
-                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE_ID, role)
-            }
-
             "9" -> {
                 securedSharedPreferenceWrapper.putString(ApiConstants.ROLE, ApiConstants.ROLE_MKA)
-                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE_ID, role)
+                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE_ID, role ?: "9")
             }
 
             else -> {
-                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE, "")
-                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE_ID, role)
+                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE, ApiConstants.ROLE_DPO)
+                securedSharedPreferenceWrapper.putString(ApiConstants.ROLE_ID, role ?: "1")
             }
         }
     }
@@ -701,6 +696,40 @@ class LoginActivity : BaseActivity(), CoroutineScope {
                 securedSharedPreferenceWrapper.putString(
                     ApiConstants.DPO_GEO_LOCATION,
                     loggedInDpoData.mkaLocationName
+                )
+            }
+            else -> {
+                securedSharedPreferenceWrapper.putInt(
+                    ApiConstants.DPO_GEO_DISTRICT_ID,
+                    loggedInDpoData.district.toIntOrNull() ?: 0
+                )
+                securedSharedPreferenceWrapper.putInt(
+                    ApiConstants.DPO_GEO_LLG_ID,
+                    loggedInDpoData.llg.toIntOrNull() ?: 0
+                )
+                securedSharedPreferenceWrapper.putInt(
+                    ApiConstants.DPO_GEO_WARD_ID,
+                    loggedInDpoData.ward.toIntOrNull() ?: 0
+                )
+                securedSharedPreferenceWrapper.putInt(
+                    ApiConstants.DPO_GEO_LOCATION_ID,
+                    loggedInDpoData.location.toIntOrNull() ?: 0
+                )
+                securedSharedPreferenceWrapper.putString(
+                    ApiConstants.DPO_GEO_DISTRICT,
+                    loggedInDpoData.districtName ?: ""
+                )
+                securedSharedPreferenceWrapper.putString(
+                    ApiConstants.DPO_GEO_LLG,
+                    loggedInDpoData.llgName ?: ""
+                )
+                securedSharedPreferenceWrapper.putString(
+                    ApiConstants.DPO_GEO_WARD,
+                    loggedInDpoData.wardName ?: ""
+                )
+                securedSharedPreferenceWrapper.putString(
+                    ApiConstants.DPO_GEO_LOCATION,
+                    loggedInDpoData.locationName ?: ""
                 )
             }
         }

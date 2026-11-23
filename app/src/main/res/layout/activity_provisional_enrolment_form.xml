@@ -570,7 +570,9 @@
                         android:padding="@dimen/_5ssp"
                         android:visibility="visible">
 
-                        <LinearLayout style="@style/form_text_views_layout">
+                        <LinearLayout
+                            android:id="@+id/llProvince"
+                            style="@style/form_text_views_layout">
 
                             <androidx.appcompat.widget.AppCompatTextView
                                 style="@style/form_text_views_key"

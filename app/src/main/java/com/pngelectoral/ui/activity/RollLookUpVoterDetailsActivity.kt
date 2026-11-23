@@ -30,7 +30,7 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
     private var binding: ActivityRollLookUpVoterDetailsBinding? = null
     private var voterDetailsViewModel: VoterDetailsViewModel? = null
     var voterDetailsResponse: VotersList = VotersList()
-    lateinit var loggedInDPOUserData: DPOUserData
+    var loggedInDPOUserData: DPOUserData? = null
     lateinit var dataBaseInstance: AppDatabase
     var wardName = ""
     var duplicateId: Long = 0
@@ -53,20 +53,25 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
         job = Job()
 
-        dataBaseInstance =
-            DatabaseClient.getInstance(this).appDatabase
+        try {
+            dataBaseInstance = DatabaseClient.getInstance(this).appDatabase
 
-        loggedInDPOUserData = securedSharedPreferenceWrapper.getObject(
-            ApiConstants.DPO_LOGGED_IN_USER_DATA,
-            DPOUserData::class.java
-        )
-        voterDetailsResponse = intent.getSerializableExtra(ApiConstants.VOTER_DETAILS) as VotersList
-        binding?.tvVoterName?.text = CommonMethods.getVoterName(voterDetailsResponse)
+            loggedInDPOUserData = securedSharedPreferenceWrapper.getObject(
+                ApiConstants.DPO_LOGGED_IN_USER_DATA,
+                DPOUserData::class.java
+            )
+            val extraVoter = intent.getSerializableExtra(ApiConstants.VOTER_DETAILS)
+            if (extraVoter is VotersList) {
+                voterDetailsResponse = extraVoter
+            }
+            binding?.tvVoterName?.text = CommonMethods.getVoterName(voterDetailsResponse)
 
-
-        setFooterData()
-        setOnClickListeners()
-        setVoterData(voterDetailsResponse)
+            setFooterData()
+            setOnClickListeners()
+            setVoterData(voterDetailsResponse)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     override fun onDestroy() {
@@ -74,199 +79,206 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
         super.onDestroy()
     }
 
-
     private fun setFooterData() {
-
-        val dpoName = securedSharedPreferenceWrapper.getString(
-            ApiConstants.DPO_NAME,
-            ""
-        )
-        val version = packageManager.getPackageInfo(packageName, 0).versionName
-
-        val districtName = securedSharedPreferenceWrapper.getString(
-            ApiConstants.DPO_GEO_DISTRICT,
-            ""
-        )
-        val llgName = securedSharedPreferenceWrapper.getString(
-            ApiConstants.DPO_WORKING_ROLL_LLG,
-            securedSharedPreferenceWrapper.getString(
-                ApiConstants.DPO_GEO_LLG,
+        try {
+            val dpoName = securedSharedPreferenceWrapper.getString(
+                ApiConstants.DPO_NAME,
                 ""
             )
-        )
-        val wardName = securedSharedPreferenceWrapper.getString(
-            ApiConstants.DPO_WORKING_ROLL_WARD,
-            securedSharedPreferenceWrapper.getString(
-                ApiConstants.DPO_GEO_WARD,
+            val version = packageManager.getPackageInfo(packageName, 0).versionName
+
+            val districtName = securedSharedPreferenceWrapper.getString(
+                ApiConstants.DPO_GEO_DISTRICT,
                 ""
             )
-        )
-        val tvBottomDataTitle: String = if (wardName.isEmpty())
-            "Version: $version | District: $districtName | DPO: $dpoName"
-        else {
-            val wardNameDisplay = "$districtName/$llgName/$wardName"
-            "Version: $version | Ward: $wardNameDisplay | DPO: $dpoName"
+            val llgName = securedSharedPreferenceWrapper.getString(
+                ApiConstants.DPO_WORKING_ROLL_LLG,
+                securedSharedPreferenceWrapper.getString(
+                    ApiConstants.DPO_GEO_LLG,
+                    ""
+                )
+            )
+            val wardNameFooter = securedSharedPreferenceWrapper.getString(
+                ApiConstants.DPO_WORKING_ROLL_WARD,
+                securedSharedPreferenceWrapper.getString(
+                    ApiConstants.DPO_GEO_WARD,
+                    ""
+                )
+            )
+            val tvBottomDataTitle: String = if (wardNameFooter.isEmpty())
+                "Version: $version | District: $districtName | DPO: $dpoName"
+            else {
+                val wardNameDisplay = "$districtName/$llgName/$wardNameFooter"
+                "Version: $version | Ward: $wardNameDisplay | DPO: $dpoName"
+            }
+            binding?.tvBottomData?.text = tvBottomDataTitle
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
-        binding?.tvBottomData?.text = tvBottomDataTitle
     }
 
     private fun setVoterData(voterDetailsResponse: VotersList) {
+        try {
+            if (!voterDetailsResponse.electorProfileImageUrl.isNullOrEmpty()) {
+                binding?.ivVoterImage?.let { iv ->
+                    Glide.with(this)
+                        .load(voterDetailsResponse.electorProfileImageUrl)
+                        .listener(object : RequestListener<Drawable> {
+                            override fun onLoadFailed(
+                                e: GlideException?,
+                                model: Any?,
+                                target: com.bumptech.glide.request.target.Target<Drawable>?,
+                                isFirstResource: Boolean
+                            ): Boolean {
+                                binding?.ivVoterImage?.setImageResource(R.drawable.e_user)
+                                return false
+                            }
 
-        if (voterDetailsResponse.electorProfileImageUrl != null
-            && voterDetailsResponse.electorProfileImageUrl.isNotEmpty()
-        ) {
-            Glide.with(this)
-                .load(voterDetailsResponse.electorProfileImageUrl)
-                .listener(object : RequestListener<Drawable> {
-                    override fun onLoadFailed(
-                        e: GlideException?,
-                        model: Any?,
-                        target: com.bumptech.glide.request.target.Target<Drawable>?,
-                        isFirstResource: Boolean
-                    ): Boolean {
-                        binding?.ivVoterImage?.setImageResource(R.drawable.e_user)
-                        return false
-                    }
-
-                    override fun onResourceReady(
-                        resource: Drawable?,
-                        model: Any?,
-                        target: com.bumptech.glide.request.target.Target<Drawable>?,
-                        dataSource: DataSource?,
-                        isFirstResource: Boolean
-                    ): Boolean {
-                        return false
-                    }
-
+                            override fun onResourceReady(
+                                resource: Drawable?,
+                                model: Any?,
+                                target: com.bumptech.glide.request.target.Target<Drawable>?,
+                                dataSource: DataSource?,
+                                isFirstResource: Boolean
+                            ): Boolean {
+                                return false
+                            }
+                        })
+                        .into(iv)
                 }
-                )
-                .into(binding?.ivVoterImage!!)
-        } else {
-            binding?.ivVoterImage?.setImageResource(R.drawable.e_user)
-        }
-
-        binding?.etFamilyNumber?.setText(getVoterDetails(voterDetailsResponse.familyNumber)!!)
-        binding?.etFamilyName?.setText(getVoterDetails(voterDetailsResponse.familyName)!!)
-        binding?.etFamilyOrderNo?.setText(getVoterDetails(voterDetailsResponse.familySortOrder)!!)
-        binding?.etLastName?.setText(getVoterDetails(voterDetailsResponse.lName)!!)
-        binding?.etGivenName?.setText(getVoterDetails(voterDetailsResponse.fName)!!)
-
-        binding?.etGivenName?.inputType =
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        binding?.etLastName?.inputType =
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-
-        binding?.etNationalIDCardNumber?.setText(getVoterDetails(voterDetailsResponse.natIDRecordNo)!!)
-        binding?.etDateOfBirth?.setText(getDisplayDate(getVoterDetails(voterDetailsResponse.dob)!!))
-        binding?.etPlaceOfBirth?.setText(getVoterDetails(voterDetailsResponse.placeOfBirth)!!)
-        if (getVoterDetails(voterDetailsResponse.provinceOfBirth)!!.isEmpty()) {
-            if (voterDetailsResponse.provOfBirthFK != 0)
-                getVoterProvinceOfBirthName()
-        } else {
-            binding?.etProvinceOfBirth?.setText(getVoterDetails(voterDetailsResponse.provinceOfBirth)!!)
-        }
-
-
-        if (getVoterDetails(voterDetailsResponse.gender)!! == "F")
-            binding?.etGender?.setText("Female")
-        else if (getVoterDetails(voterDetailsResponse.gender)!! == "M")
-            binding?.etGender?.setText("Male")
-        else
-            binding?.etGender?.setText("")
-
-        binding?.etOccupation?.setText(getVoterDetails(voterDetailsResponse.occupation)!!)
-        if (getVoterDetails(voterDetailsResponse.occupation)!!.isEmpty()) {
-            if (voterDetailsResponse.occupationFK != null && voterDetailsResponse.occupationFK != 0)
-                getOccupation(voterDetailsResponse.occupationFK)
-            else {
-                binding?.etOccupation?.text = "Not Specified"
+            } else {
+                binding?.ivVoterImage?.setImageResource(R.drawable.e_user)
             }
 
-        } else
-            binding?.etOccupation?.text = getVoterDetails(voterDetailsResponse.occupation)!!
+            binding?.etFamilyNumber?.setText(getVoterDetails(voterDetailsResponse.familyNumber))
+            binding?.etFamilyName?.setText(getVoterDetails(voterDetailsResponse.familyName))
+            binding?.etFamilyOrderNo?.setText(getVoterDetails(voterDetailsResponse.familySortOrder))
+            binding?.etLastName?.setText(getVoterDetails(voterDetailsResponse.lName))
+            binding?.etGivenName?.setText(getVoterDetails(voterDetailsResponse.fName))
 
-        if (voterDetailsResponse.isPWD)
-            binding?.etPersonWithDisability?.setText("Yes")
-        else
-            binding?.etPersonWithDisability?.setText("No")
+            binding?.etGivenName?.inputType =
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            binding?.etLastName?.inputType =
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
-        binding?.etReligion?.setText(getVoterDetails(voterDetailsResponse.religion)!!)
+            binding?.etNationalIDCardNumber?.setText(getVoterDetails(voterDetailsResponse.natIDRecordNo))
+            val dobStr = getVoterDetails(voterDetailsResponse.dob)
+            binding?.etDateOfBirth?.setText(if (dobStr.isNotEmpty()) getDisplayDate(dobStr) else "")
+            binding?.etPlaceOfBirth?.setText(getVoterDetails(voterDetailsResponse.placeOfBirth))
 
-        binding?.etFathersFirstName?.setText(getVoterDetails(voterDetailsResponse.fatherFName)!!)
-        binding?.etFathersLastName?.setText(getVoterDetails(voterDetailsResponse.fatherLName)!!)
-        binding?.etMothersFirstName?.setText(getVoterDetails(voterDetailsResponse.motherFName)!!)
-        binding?.etMothersLastName?.setText(getVoterDetails(voterDetailsResponse.motherLName)!!)
+            val provBirth = getVoterDetails(voterDetailsResponse.provinceOfBirth)
+            if (provBirth.isEmpty()) {
+                if (voterDetailsResponse.provOfBirthFK != 0)
+                    getVoterProvinceOfBirthName()
+            } else {
+                binding?.etProvinceOfBirth?.setText(provBirth)
+            }
 
-        // Place of residence
+            val genderStr = getVoterDetails(voterDetailsResponse.gender)
+            when (genderStr) {
+                "F" -> binding?.etGender?.setText("Female")
+                "M" -> binding?.etGender?.setText("Male")
+                else -> binding?.etGender?.setText(genderStr)
+            }
 
-        binding?.etWardNoAndName?.setText(getVoterDetails(voterDetailsResponse.wardName)!!)
-        wardName = getVoterDetails(voterDetailsResponse.wardName)!!
-        if (voterDetailsResponse.wardId != 0)
-            getVoterWardName()
+            val occStr = getVoterDetails(voterDetailsResponse.occupation)
+            if (occStr.isEmpty()) {
+                if (voterDetailsResponse.occupationFK != null && voterDetailsResponse.occupationFK != 0)
+                    getOccupation(voterDetailsResponse.occupationFK)
+                else {
+                    binding?.etOccupation?.text = "Not Specified"
+                }
+            } else {
+                binding?.etOccupation?.text = occStr
+            }
 
+            if (voterDetailsResponse.isPWD)
+                binding?.etPersonWithDisability?.setText("Yes")
+            else
+                binding?.etPersonWithDisability?.setText("No")
 
-        if (voterDetailsResponse.provinceName.isNullOrEmpty()) {
-            if (voterDetailsResponse.provinceId != 0)
+            binding?.etReligion?.setText(getVoterDetails(voterDetailsResponse.religion))
+
+            binding?.etFathersFirstName?.setText(getVoterDetails(voterDetailsResponse.fatherFName))
+            binding?.etFathersLastName?.setText(getVoterDetails(voterDetailsResponse.fatherLName))
+            binding?.etMothersFirstName?.setText(getVoterDetails(voterDetailsResponse.motherFName))
+            binding?.etMothersLastName?.setText(getVoterDetails(voterDetailsResponse.motherLName))
+
+            // Place of residence
+            val resWard = getVoterDetails(voterDetailsResponse.wardName)
+            if (resWard.isNotEmpty()) {
+                binding?.etWardNoAndName?.setText(resWard)
+                wardName = resWard
+            } else if (voterDetailsResponse.wardId != 0) {
+                getVoterWardName()
+            }
+
+            val resProv = getVoterDetails(voterDetailsResponse.provinceName)
+            if (resProv.isNotEmpty()) {
+                binding?.etProvince?.setText(resProv)
+            } else if (voterDetailsResponse.provinceId != 0) {
                 getVoterProvinceName()
-        } else {
-            binding?.etProvince?.setText(getVoterDetails(voterDetailsResponse.provinceName)!!)
-        }
+            }
 
-        if (voterDetailsResponse.districtName.isNullOrEmpty()) {
-            if (voterDetailsResponse.districtId != 0)
+            val resDist = getVoterDetails(voterDetailsResponse.districtName)
+            if (resDist.isNotEmpty()) {
+                binding?.etOpenElectorate?.setText(resDist)
+            } else if (voterDetailsResponse.districtId != 0) {
                 getVoterDistrictName()
-        } else {
-            binding?.etOpenElectorate?.setText(getVoterDetails(voterDetailsResponse.districtName)!!)
-        }
+            }
 
-        if (voterDetailsResponse.llgName.isNullOrEmpty()) {
-            if (voterDetailsResponse.llgId != 0)
+            val resLLG = getVoterDetails(voterDetailsResponse.llgName)
+            if (resLLG.isNotEmpty()) {
+                binding?.etLLG?.setText(resLLG)
+            } else if (voterDetailsResponse.llgId != 0) {
                 getVoterLLGName()
-        } else {
-            binding?.etLLG?.setText(getVoterDetails(voterDetailsResponse.llgName)!!)
-        }
+            }
 
-
-        if (voterDetailsResponse.locationName.isNullOrEmpty()) {
-            if (voterDetailsResponse.locationId != 0)
+            val resLoc = getVoterDetails(voterDetailsResponse.locationName)
+            if (resLoc.isNotEmpty()) {
+                binding?.etLocationOrVillage?.setText(resLoc)
+            } else if (voterDetailsResponse.locationId != 0) {
                 getVoterLocationName()
-        } else {
-            binding?.etLocationOrVillage?.setText(
-                getVoterDetails(
-                    voterDetailsResponse.locationName
-                )!!
-            )
+            }
+
+            // Rural
+            binding?.etClan?.setText(getVoterDetails(voterDetailsResponse.clanName))
+            binding?.etSubClan?.setText(getVoterDetails(voterDetailsResponse.subClan))
+            binding?.etRestHouse?.setText(getVoterDetails(voterDetailsResponse.restHouse))
+
+            // Urban
+            binding?.etSectionNo?.setText(getVoterDetails(voterDetailsResponse.sectionNo))
+            binding?.etLotNo?.setText(getVoterDetails(voterDetailsResponse.lotNo))
+            binding?.etStreetName?.setText(getVoterDetails(voterDetailsResponse.streetName))
+            binding?.etSuburb?.setText(getVoterDetails(voterDetailsResponse.suburbTownSettlement))
+
+            // Status
+            val statusStr = getVoterDetails(voterDetailsResponse.status)
+            binding?.etStatus?.text = if (statusStr.isNotEmpty()) statusStr else "OLD"
+            binding?.etComment?.setText(getVoterDetails(voterDetailsResponse.comment))
+
+            val postedDate = getVoterDetails(voterDetailsResponse.posted)
+            binding?.etDateAndTime?.setText(if (postedDate.isNotEmpty()) getDisplayDateAndTime(postedDate) else "")
+            binding?.etSubmittedBy?.setText(getVoterDetails(voterDetailsResponse.dpo))
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
-
-        // Rural
-
-        binding?.etClan?.setText(getVoterDetails(voterDetailsResponse.clanName)!!)
-        binding?.etSubClan?.setText(getVoterDetails(voterDetailsResponse.subClan)!!)
-        binding?.etRestHouse?.setText(getVoterDetails(voterDetailsResponse.restHouse)!!)
-
-        //Urban
-
-        binding?.etSectionNo?.setText(getVoterDetails(voterDetailsResponse.sectionNo)!!)
-        binding?.etLotNo?.setText(getVoterDetails(voterDetailsResponse.lotNo)!!)
-        binding?.etStreetName?.setText(getVoterDetails(voterDetailsResponse.streetName)!!)
-        binding?.etSuburb?.setText(getVoterDetails(voterDetailsResponse.suburbTownSettlement)!!)
-
-        //Status
-
-        binding?.etStatus?.text = getVoterDetails(voterDetailsResponse.status)!!
-        binding?.etComment?.setText(getVoterDetails(voterDetailsResponse.comment)!!)
-//        binding?.etGPSLocation?.setText(getVoterDetails(voterDetailsResponse.locationName)!!) // Need to replace with GPS Location
-        binding?.etDateAndTime?.setText(getDisplayDateAndTime(getVoterDetails(voterDetailsResponse.posted)!!))
-        binding?.etSubmittedBy?.setText(getVoterDetails(voterDetailsResponse.dpo)!!)
-
     }
 
     private fun getOccupation(occupationFK: Int) {
         launch(Dispatchers.Main) {
-            val result: OccupationList? = withContext(Dispatchers.IO) {
-                dataBaseInstance.occupationListDao()?.getOccupation(occupationFK)
+            try {
+                val result: OccupationList? = withContext(Dispatchers.IO) {
+                    dataBaseInstance.occupationListDao()?.getOccupation(occupationFK)
+                }
+                if (result != null && !result.occupationName.isNullOrEmpty()) {
+                    binding?.etOccupation?.text = result.occupationName
+                } else {
+                    binding?.etOccupation?.text = "Not Specified"
+                }
+            } catch (e: Exception) {
+                binding?.etOccupation?.text = "Not Specified"
             }
-            binding?.etOccupation?.text = result!!.occupationName
         }
     }
 
@@ -274,10 +286,20 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
     private fun getVoterProvinceName() {
         launch(Dispatchers.Main) {
-            val result: ProvinceList? = withContext(Dispatchers.IO) {
-                fetchVoterProvinceNameFromDB()
+            try {
+                val result: ProvinceList? = withContext(Dispatchers.IO) {
+                    fetchVoterProvinceNameFromDB()
+                }
+                if (result != null && !result.provinceName.isNullOrEmpty()) {
+                    binding?.etProvince?.setText(result.provinceName)
+                } else if (voterDetailsResponse.provinceId > 0) {
+                    binding?.etProvince?.setText("Province ID: ${voterDetailsResponse.provinceId}")
+                }
+            } catch (e: Exception) {
+                if (voterDetailsResponse.provinceId > 0) {
+                    binding?.etProvince?.setText("Province ID: ${voterDetailsResponse.provinceId}")
+                }
             }
-            binding?.etProvince?.setText(result!!.provinceName)
         }
     }
 
@@ -288,10 +310,14 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
     private fun getVoterProvinceOfBirthName() {
         launch(Dispatchers.Main) {
-            val result: ProvinceList? = withContext(Dispatchers.IO) {
-                fetchVoterProvinceOfBirthNameFromDB()
-            }
-            binding?.etProvinceOfBirth?.setText(result!!.provinceName)
+            try {
+                val result: ProvinceList? = withContext(Dispatchers.IO) {
+                    fetchVoterProvinceOfBirthNameFromDB()
+                }
+                if (result != null && !result.provinceName.isNullOrEmpty()) {
+                    binding?.etProvinceOfBirth?.setText(result.provinceName)
+                }
+            } catch (ignored: Exception) {}
         }
     }
 
@@ -300,13 +326,22 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
             ?.getDPOProvince(voterDetailsResponse.provOfBirthFK)
     }
 
-
     private fun getVoterDistrictName() {
         launch(Dispatchers.Main) {
-            val result: DistrictList? = withContext(Dispatchers.IO) {
-                fetchVoterDistrictNameFromDB()
+            try {
+                val result: DistrictList? = withContext(Dispatchers.IO) {
+                    fetchVoterDistrictNameFromDB()
+                }
+                if (result != null && !result.districtName.isNullOrEmpty()) {
+                    binding?.etOpenElectorate?.setText(result.districtName)
+                } else if (voterDetailsResponse.districtId > 0) {
+                    binding?.etOpenElectorate?.setText("District ID: ${voterDetailsResponse.districtId}")
+                }
+            } catch (e: Exception) {
+                if (voterDetailsResponse.districtId > 0) {
+                    binding?.etOpenElectorate?.setText("District ID: ${voterDetailsResponse.districtId}")
+                }
             }
-            binding?.etOpenElectorate?.setText(result!!.districtName)
         }
     }
 
@@ -317,10 +352,20 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
     private fun getVoterLLGName() {
         launch(Dispatchers.Main) {
-            val result: LLGList? = withContext(Dispatchers.IO) {
-                fetchVoterLLGFromDB()
+            try {
+                val result: LLGList? = withContext(Dispatchers.IO) {
+                    fetchVoterLLGFromDB()
+                }
+                if (result != null && !result.llgName.isNullOrEmpty()) {
+                    binding?.etLLG?.setText(result.llgName)
+                } else if (voterDetailsResponse.llgId > 0) {
+                    binding?.etLLG?.setText("LLG ID: ${voterDetailsResponse.llgId}")
+                }
+            } catch (e: Exception) {
+                if (voterDetailsResponse.llgId > 0) {
+                    binding?.etLLG?.setText("LLG ID: ${voterDetailsResponse.llgId}")
+                }
             }
-            binding?.etLLG?.setText(result!!.llgName)
         }
     }
 
@@ -330,11 +375,23 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
     private fun getVoterWardName() {
         launch(Dispatchers.Main) {
-            val result: WardList? = withContext(Dispatchers.IO) {
-                fetchVoterWardFromDB()
+            try {
+                val result: WardList? = withContext(Dispatchers.IO) {
+                    fetchVoterWardFromDB()
+                }
+                if (result != null) {
+                    val wNum = if (result.wardNumber != null && result.wardNumber != 0) "${result.wardNumber} & " else ""
+                    val wName = result.wardName ?: ""
+                    binding?.etWardNoAndName?.setText("$wNum$wName")
+                    wardName = wName
+                } else if (voterDetailsResponse.wardId > 0) {
+                    binding?.etWardNoAndName?.setText("Ward ID: ${voterDetailsResponse.wardId}")
+                }
+            } catch (e: Exception) {
+                if (voterDetailsResponse.wardId > 0) {
+                    binding?.etWardNoAndName?.setText("Ward ID: ${voterDetailsResponse.wardId}")
+                }
             }
-            binding?.etWardNoAndName?.setText(result!!.wardNumber.toString() + "&" + result.wardName)
-            wardName = result!!.wardName
         }
     }
 
@@ -344,11 +401,20 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
     private fun getVoterLocationName() {
         launch(Dispatchers.Main) {
-            val result: LocationList? = withContext(Dispatchers.IO) {
-                fetchVoterLocationFromDB()
+            try {
+                val result: LocationList? = withContext(Dispatchers.IO) {
+                    fetchVoterLocationFromDB()
+                }
+                if (result != null && !result.locationName.isNullOrEmpty()) {
+                    binding?.etLocationOrVillage?.setText(result.locationName)
+                } else if (voterDetailsResponse.locationId > 0) {
+                    binding?.etLocationOrVillage?.setText("Location ID: ${voterDetailsResponse.locationId}")
+                }
+            } catch (e: Exception) {
+                if (voterDetailsResponse.locationId > 0) {
+                    binding?.etLocationOrVillage?.setText("Location ID: ${voterDetailsResponse.locationId}")
+                }
             }
-            if (result != null)
-                binding?.etLocationOrVillage?.setText(result.locationName)
         }
     }
 
@@ -357,9 +423,7 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
             ?.getDPOLocation(voterDetailsResponse.locationId)
     }
 
-
     private fun setOnClickListeners() {
-
         binding?.btnBack?.setOnClickListener {
             finish()
         }
@@ -368,9 +432,5 @@ class RollLookUpVoterDetailsActivity : BaseActivity(), CoroutineScope {
             startActivity(Intent(this, HomeActivity::class.java))
             finishAffinity()
         }
-
-
     }
-
-
 }

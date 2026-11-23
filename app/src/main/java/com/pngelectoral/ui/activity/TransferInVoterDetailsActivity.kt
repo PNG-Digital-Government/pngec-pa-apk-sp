@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.View
 import android.view.WindowManager
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatEditText
@@ -145,28 +146,24 @@ class TransferInVoterDetailsActivity : BaseActivity(), CoroutineScope {
         voterDetailsResponse = intent.getSerializableExtra(ApiConstants.VOTER_DETAILS) as VotersList
         binding?.tvVoterName?.text = CommonMethods.getVoterName(voterDetailsResponse)
 
-        when (securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")) {
-            ApiConstants.ROLE_DPO -> {
-                binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKALlg?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKAWard?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKALocation?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKAClan?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-            }
+        val userRole = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+        val mkaDist = loggedInDPOUserData?.mkaDistrict?.toIntOrNull() ?: 0
+        val isMka = userRole == ApiConstants.ROLE_MKA || mkaDist > 0
 
-            ApiConstants.ROLE_MKA -> {
-                binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKALlg?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKAWard?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-            }
-
-            else -> {
-                binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKALlg?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKAWard?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKALocation?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-                binding?.etMKAClan?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-            }
+        if (isMka) {
+            binding?.rlKMABioHeader?.visibility = View.VISIBLE
+            binding?.llKMABio?.visibility = View.VISIBLE
+            binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            binding?.etMKALlg?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            binding?.etMKAWard?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+        } else {
+            binding?.rlKMABioHeader?.visibility = View.GONE
+            binding?.llKMABio?.visibility = View.GONE
+            binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            binding?.etMKALlg?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            binding?.etMKAWard?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            binding?.etMKALocation?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            binding?.etMKAClan?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
         }
 
         setFooterData()
@@ -1295,8 +1292,11 @@ class TransferInVoterDetailsActivity : BaseActivity(), CoroutineScope {
     }
 
     fun checkMkaDataValid(): Boolean {
-        if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_MKA) {
+        val userRole = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+        val mkaDist = loggedInDPOUserData?.mkaDistrict?.toIntOrNull() ?: 0
+        val isMka = userRole == ApiConstants.ROLE_MKA || mkaDist > 0
 
+        if (isMka) {
             if (binding?.etMKALocation?.text?.trim()?.isEmpty() == true) {
                 showAlertMessage("Please select mka location/village")
                 return false

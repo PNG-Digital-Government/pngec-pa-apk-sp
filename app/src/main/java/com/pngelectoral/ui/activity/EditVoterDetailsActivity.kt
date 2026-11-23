@@ -164,11 +164,11 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
         setVoterData(voterDetailsResponse)
         setFooterData()
         /**Set MKA Fields to not clickable when user is MKA*/
-        if (securedSharedPreferenceWrapper.getString(
-                ApiConstants.ROLE,
-                ""
-            ) == ApiConstants.ROLE_DPO
-        ) {
+        val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+        val mkaDist = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0
+        val isMka = role == ApiConstants.ROLE_MKA || mkaDist > 0
+
+        if (!isMka) {
             binding?.llKMABioLayout?.visibility = View.GONE
         } else {
             binding?.llKMABioLayout?.visibility = View.VISIBLE
@@ -804,11 +804,9 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
             }
         }
 
-        if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_MKA) {
-            binding?.etProvinceOfBirth?.setOnClickListener {
-                CommonMethods.showProgress(this)
-                getProvinceListFromDB()
-            }
+        binding?.etProvinceOfBirth?.setOnClickListener {
+            CommonMethods.showProgress(this)
+            getProvinceListFromDB()
         }
 
         binding?.etLocationOrVillage?.setOnClickListener {
@@ -1626,7 +1624,7 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
 
                     val status =
                         if (voterDetailsResponse.status == getString(R.string.old) || voterDetailsResponse.status.toString()
-                                .isEmpty() || voterDetailsResponse.status == "-"
+                                .isEmpty() || voterDetailsResponse.status == "-" || voterDetailsResponse.status.equals("NEW", ignoreCase = true)
                         )
                             getString(R.string.updated)
                         else

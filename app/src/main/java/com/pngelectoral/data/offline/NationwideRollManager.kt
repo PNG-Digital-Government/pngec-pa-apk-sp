@@ -43,15 +43,80 @@ object NationwideRollManager {
      * Finds the nationwide SQLite roll on internal storage, app external files, or SD card.
      */
     fun findNationwideRollFile(context: Context): File? {
-        val searchCandidates = listOf(
-            File(context.getExternalFilesDir(null), DB_FILENAME),
-            File(context.filesDir, DB_FILENAME),
-            File(Environment.getExternalStorageDirectory(), "PNGEC/$DB_FILENAME"),
-            File(Environment.getExternalStorageDirectory(), "Download/$DB_FILENAME"),
-            File(context.getExternalFilesDir(null), "roll/$DB_FILENAME")
-        )
+        val candidates = mutableListOf<File>()
 
-        return searchCandidates.firstOrNull { it.exists() && it.isFile && it.length() > 0 }
+        try {
+            val appDirs = context.getExternalFilesDirs(null)
+            if (appDirs != null) {
+                for (dir in appDirs) {
+                    if (dir != null) {
+                        candidates.add(File(dir, DB_FILENAME))
+                        candidates.add(File(dir, "roll/$DB_FILENAME"))
+                    }
+                }
+            }
+        } catch (ignored: Exception) {}
+
+        candidates.add(File(context.filesDir, DB_FILENAME))
+
+        try {
+            val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (downloadDir != null) {
+                candidates.add(File(downloadDir, DB_FILENAME))
+            }
+        } catch (ignored: Exception) {}
+
+        try {
+            val extDir = Environment.getExternalStorageDirectory()
+            if (extDir != null) {
+                candidates.add(File(extDir, "Download/$DB_FILENAME"))
+                candidates.add(File(extDir, "PNGEC/$DB_FILENAME"))
+                candidates.add(File(extDir, DB_FILENAME))
+            }
+        } catch (ignored: Exception) {}
+
+        return candidates.firstOrNull {
+            try {
+                it.exists() && it.isFile && it.length() > 0
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
+
+    /**
+     * Imports a nationwide SQLite database file from a content Uri (e.g. system file picker).
+     */
+    fun importFromUri(context: Context, sourceUri: android.net.Uri): Boolean {
+        return try {
+            val targetFile = getDefaultStorageFile(context)
+            if (targetFile.parentFile?.exists() == false) {
+                targetFile.parentFile?.mkdirs()
+            }
+            val tempFile = File(targetFile.parentFile, "temp_import.db")
+            if (tempFile.exists()) tempFile.delete()
+
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                java.io.FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(65536)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+
+            if (tempFile.exists() && tempFile.length() > 0) {
+                if (targetFile.exists()) targetFile.delete()
+                tempFile.renameTo(targetFile)
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
     }
 
     /**

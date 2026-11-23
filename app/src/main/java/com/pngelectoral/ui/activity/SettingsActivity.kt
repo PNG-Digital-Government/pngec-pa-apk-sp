@@ -97,9 +97,18 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
 
     private lateinit var job: Job
     private lateinit var storagePermissionResultLauncher: ActivityResultLauncher<Intent?>
+    private lateinit var pickLocalRollLauncher: ActivityResultLauncher<Intent>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        pickLocalRollLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == android.app.Activity.RESULT_OK && result.data?.data != null) {
+                importLocalRollFile(result.data?.data!!)
+            }
+        }
 
         locationHelper = LocationHelper2(this)
 
@@ -371,17 +380,26 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
     @SuppressLint("SetTextI18n")
     private fun getWardNumberAndNameUsingCoroutines() {
         launch(Dispatchers.Main) {
-            val result: WardList? = withContext(Dispatchers.IO) {
-                dataBaseInstance.wardListDao()?.getDPOWard(wardId)
+            try {
+                val result: WardList? = withContext(Dispatchers.IO) {
+                    if (wardId > 0) {
+                        dataBaseInstance.wardListDao()?.getDPOWard(wardId)
+                    } else null
+                }
+                if (result != null) {
+                    wardNumber = result.wardNumber ?: 0
+                    wardNoAndName = if (wardNumber > 0) "$wardNumber & $wardName" else wardName
+                } else {
+                    wardNoAndName = if (wardNumber > 0) "$wardNumber & $wardName" else wardName
+                }
+                if (wardNoAndName.isNotEmpty()) {
+                    bindingSelectWardForWorkingRollFilter?.etWard?.text = wardNoAndName
+                }
+            } catch (e: Exception) {
+                if (wardNoAndName.isEmpty()) {
+                    wardNoAndName = wardName
+                }
             }
-//            if (result != null && result.wardNumber != null) {
-//                wardNumber = result.wardNumber
-//                wardNoAndName = "$wardNumber & $wardName"
-//            } else {
-//                wardNoAndName = "$wardNumber & $wardName"
-//            }
-            wardNumber = result!!.wardNumber
-            wardNoAndName = "$wardNumber & $wardName"
         }
     }
 
@@ -741,9 +759,100 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
             WindowManager.LayoutParams.MATCH_PARENT
         )
 
+        // 1. Re-hydrate all values from SharedPreferences / loggedInDPOUserData
+        if (regionName.isEmpty()) {
+            regionName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_REGION, "").ifEmpty {
+                loggedInDPOUserData.regionName
+            }
+        }
+        if (regionId == 0) {
+            regionId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_REGION_ID, 0).let {
+                if (it == 0) loggedInDPOUserData.region.toIntOrNull() ?: 0 else it
+            }
+        }
+
+        if (provinceName.isEmpty()) {
+            provinceName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_PROVINCE, "").ifEmpty {
+                loggedInDPOUserData.provinceName
+            }
+        }
+        if (provinceId == 0) {
+            provinceId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_PROVINCE_ID, 0).let {
+                if (it == 0) loggedInDPOUserData.province.toIntOrNull() ?: 0 else it
+            }
+        }
+
+        if (districtName.isEmpty()) {
+            districtName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_DISTRICT, "").ifEmpty {
+                loggedInDPOUserData.districtName
+            }
+        }
+        if (districtId == 0) {
+            districtId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_DISTRICT_ID, 0).let {
+                if (it == 0) loggedInDPOUserData.district.toIntOrNull() ?: 0 else it
+            }
+        }
+
+        if (llgName.isEmpty()) {
+            llgName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_LLG, "").ifEmpty {
+                securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_LLG, "").ifEmpty {
+                    loggedInDPOUserData.llgName
+                }
+            }
+        }
+        if (llgId == 0) {
+            llgId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0).let {
+                if (it == 0) securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_LLG_ID, 0).let { gId ->
+                    if (gId == 0) loggedInDPOUserData.llg.toIntOrNull() ?: 0 else gId
+                } else it
+            }
+        }
+
+        if (wardName.isEmpty()) {
+            wardName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "").ifEmpty {
+                securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_WARD, "").ifEmpty {
+                    loggedInDPOUserData.wardName
+                }
+            }
+        }
+        if (wardId == 0) {
+            wardId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0).let {
+                if (it == 0) securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_WARD_ID, 0).let { wId ->
+                    if (wId == 0) loggedInDPOUserData.ward.toIntOrNull() ?: 0 else wId
+                } else it
+            }
+        }
+
+        if (locationName.isEmpty()) {
+            locationName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_LOCATION, "").ifEmpty {
+                securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_LOCATION, "").ifEmpty {
+                    loggedInDPOUserData.locationName
+                }
+            }
+        }
+        if (locationId == 0) {
+            locationId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LOCATION_ID, 0).let {
+                if (it == 0) securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_LOCATION_ID, 0).let { lId ->
+                    if (lId == 0) loggedInDPOUserData.location.toIntOrNull() ?: 0 else lId
+                } else it
+            }
+        }
+
+        // Format wardNoAndName
+        if (wardNoAndName.isEmpty()) {
+            wardNoAndName = if (wardNumber > 0 && wardName.isNotEmpty()) {
+                "$wardNumber & $wardName"
+            } else {
+                wardName
+            }
+        }
+
         bindingSelectWardForWorkingRollFilter?.etRegion?.text = regionName
         bindingSelectWardForWorkingRollFilter?.etProvince?.text = provinceName
         bindingSelectWardForWorkingRollFilter?.etDistrict?.text = districtName
+        bindingSelectWardForWorkingRollFilter?.etLLG?.text = llgName
+        bindingSelectWardForWorkingRollFilter?.etWard?.text = if (wardNoAndName.isNotEmpty()) wardNoAndName else wardName
+        bindingSelectWardForWorkingRollFilter?.etLocation?.text = locationName
 
         when (securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")) {
             ApiConstants.ROLE_DPO -> {
@@ -762,31 +871,9 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
             }
         }
 
-
-        if (llgName.isNotEmpty()) {
-            bindingSelectWardForWorkingRollFilter?.etLLG?.text = llgName
-        }
-
-        if (wardName.isNotEmpty()) {
-            bindingSelectWardForWorkingRollFilter?.etWard?.text = wardNoAndName
-        }
-
-        if (locationName.isNotEmpty()) {
-            bindingSelectWardForWorkingRollFilter?.etLocation?.text = locationName
-        }
-
         bindingSelectWardForWorkingRollFilter?.ivLLG?.visibility = View.VISIBLE
         bindingSelectWardForWorkingRollFilter?.ivWard?.visibility = View.VISIBLE
-
-        if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "") == ApiConstants.ROLE_DPO) {
-            if (provinceName == "NATIONAL CAPITAL DISTRICT") {
-                bindingSelectWardForWorkingRollFilter?.llLocation?.visibility = View.VISIBLE
-            } else {
-                bindingSelectWardForWorkingRollFilter?.llLocation?.visibility = View.GONE
-            }
-        }else{
-            bindingSelectWardForWorkingRollFilter?.llLocation?.visibility = View.GONE
-        }
+        bindingSelectWardForWorkingRollFilter?.llLocation?.visibility = View.VISIBLE
 
         bindingSelectWardForWorkingRollFilter?.rlLLG?.setOnClickListener {
             CommonMethods.showProgress(this)
@@ -967,8 +1054,16 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
         CommonMethods.hideProgress()
         if (singleChoiceItems.isNotEmpty()) {
 
+            val currentText = tvSelection.text.toString().trim()
+            val textIndex = if (currentText.isNotEmpty()) singleChoiceItems.indexOf(currentText) else -1
             val selectionValue =
-                if (tvSelection.tag == null) -1 else tvSelection.tag as Int
+                if (tvSelection.tag != null) {
+                    tvSelection.tag as Int
+                } else if (textIndex != -1) {
+                    textIndex
+                } else {
+                    -1
+                }
 
             val mBuilder =
                 AlertDialog.Builder(this)
@@ -983,6 +1078,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                 when (selectedField) {
                     "LLG" -> {
                         llgId = llgListArray!![clickItem].llgId
+                        llgName = llgListArray!![clickItem].llgName ?: singleChoiceItems[clickItem]
                         bindingSelectWardForWorkingRollFilter?.etWard?.tag = null
                         bindingSelectWardForWorkingRollFilter?.etWard?.text = ""
                         wardNoAndNameArray?.clear()
@@ -995,6 +1091,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                         locationId = 0
 
                         wardName = ""
+                        wardNoAndName = ""
                         locationName = ""
                     }
 
@@ -1070,7 +1167,11 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
             llgId = llgListArray!![bindingSelectWardForWorkingRollFilter?.etLLG?.tag as Int].llgId
         }
 
-        wardNoAndName = bindingSelectWardForWorkingRollFilter?.etWard?.text.toString()
+        if (llgName.isEmpty()) {
+            llgName = bindingSelectWardForWorkingRollFilter?.etLLG?.text?.toString()?.trim() ?: ""
+        }
+
+        wardNoAndName = bindingSelectWardForWorkingRollFilter?.etWard?.text?.toString()?.trim() ?: ""
         if (wardNoAndNameArray != null && wardNoAndNameArray!!.isNotEmpty() && wardNoAndName.isNotEmpty() && bindingSelectWardForWorkingRollFilter?.etWard?.tag != null) {
             wardId =
                 wardNoAndNameArray!![bindingSelectWardForWorkingRollFilter?.etWard?.tag as Int].wardId
@@ -1078,7 +1179,11 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                 wardNoAndNameArray!![bindingSelectWardForWorkingRollFilter?.etWard?.tag as Int].wardName ?: ""
         }
         if (wardName.isEmpty() && wardNoAndName.isNotEmpty()) {
-            wardName = wardNoAndName
+            wardName = if (wardNoAndName.contains("&")) {
+                wardNoAndName.substringAfter("&").trim()
+            } else {
+                wardNoAndName
+            }
         }
 
         when {
@@ -1088,7 +1193,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                 )
             }
 
-            wardNoAndName.isEmpty() -> {
+            wardNoAndName.isEmpty() && wardName.isEmpty() -> {
                 showAlertMessage(
                     "Please select ward"
                 )
@@ -2526,31 +2631,82 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
     }
 
     private fun promptDownloadNationwideRoll() {
-        if (!CommonMethods.checkInternetConnection(application)) {
-            showAlertMessage("Please check internet connection and try again.")
-            return
-        }
-
         val isInstalled = com.pngelectoral.data.offline.NationwideRollManager.isInstalled(this)
         val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this)
 
-        val message = if (isInstalled) {
-            "Nationwide Roll (Offline DB) is currently installed ($sizeMb MB).\n\nDo you want to re-download and update the latest database from the server?"
+        val options = arrayOf(
+            "Download from Cloud Server (Wi-Fi)",
+            "Import Local DB File (.db from SD Card / Storage)"
+        )
+
+        val title = if (isInstalled) {
+            "National Roll Installed ($sizeMb MB)"
         } else {
-            "Download the complete Nationwide Electoral Roll (SQLite DB) directly to this tablet?\n\nThis enables 100% offline Roll Lookup in remote areas without internet.\n\n(Recommended: Connect to Wi-Fi)"
+            "National Roll (Offline SQLite DB)"
         }
 
         val builder = AlertDialog.Builder(this)
-        builder.setTitle("National Roll (Offline DB)")
-        builder.setMessage(message)
-        builder.setPositiveButton("Download") { dialog, _ ->
+        builder.setTitle(title)
+        builder.setItems(options) { dialog, which ->
             dialog.dismiss()
-            startNationwideRollDownload()
+            when (which) {
+                0 -> {
+                    if (!CommonMethods.checkInternetConnection(application)) {
+                        showAlertMessage("Please check internet connection and try again.")
+                    } else {
+                        startNationwideRollDownload()
+                    }
+                }
+                1 -> {
+                    openFilePickerForLocalRoll()
+                }
+            }
         }
         builder.setNegativeButton("Cancel") { dialog, _ ->
             dialog.dismiss()
         }
         builder.show()
+    }
+
+    private fun openFilePickerForLocalRoll() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            pickLocalRollLauncher.launch(intent)
+        } catch (e: Exception) {
+            try {
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    type = "*/*"
+                }
+                pickLocalRollLauncher.launch(intent)
+            } catch (ex: Exception) {
+                showAlertMessage("Unable to open file picker: ${ex.message}")
+            }
+        }
+    }
+
+    private fun importLocalRollFile(uri: Uri) {
+        val progressDialog = android.app.ProgressDialog(this)
+        progressDialog.setTitle("Importing National Roll")
+        progressDialog.setMessage("Copying and verifying database...")
+        progressDialog.setCancelable(false)
+        progressDialog.show()
+
+        launch(Dispatchers.IO) {
+            val success = com.pngelectoral.data.offline.NationwideRollManager.importFromUri(this@SettingsActivity, uri)
+            withContext(Dispatchers.Main) {
+                progressDialog.dismiss()
+                updateNationwideRollUI()
+                if (success) {
+                    val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this@SettingsActivity)
+                    showAlertMessage("National Roll database imported and verified successfully ($sizeMb MB)!\n\nOffline search is now active in Roll Lookup.")
+                } else {
+                    showAlertMessage("Failed to import database file. Please ensure it is a valid SQLite database.")
+                }
+            }
+        }
     }
 
     private fun startNationwideRollDownload() {
@@ -2578,7 +2734,9 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
 
                 val candidateUrls = listOf(
                     "$rootUrl/uploads/offline_roll/pngec_nationwide_roll.zip",
+                    "$rootUrl/uploads/OfflineRolls/pngec_nationwide_roll.zip",
                     "$rootUrl/uploads/offline_roll/pngec_nationwide_roll.db",
+                    "$rootUrl/uploads/OfflineRolls/pngec_nationwide_roll.db",
                     "${rawBase}Voter/DownloadNationwideRoll"
                 )
 
@@ -2604,7 +2762,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                 }
 
                 if (connectedConn == null) {
-                    errorMsg = "National roll database file is not yet available on the server. Please ask admin to run Export-NationwideRollToSqlite.ps1 on the server."
+                    errorMsg = "National roll database file is not yet available on the server.\n\nTo download from server, please ensure 'pngec_nationwide_roll.zip' is placed in 'uploads/offline_roll/' on VPS (144.91.80.197).\n\nAlternatively, you can select 'Import Local DB File' to load it directly from your device storage or SD card."
                 } else {
                     withContext(Dispatchers.Main) {
                         progressDialog.setMessage("Downloading National Roll...")

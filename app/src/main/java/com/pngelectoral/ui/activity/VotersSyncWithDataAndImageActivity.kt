@@ -1175,7 +1175,7 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
 
                     if (res.status) {
                         for (item in res.results) {
-                            if (item.isSuccess || item.status == "ALREADY_PROCESSED") {
+                            if (item.isSuccess || item.status == "ALREADY_PROCESSED" || item.status == "SUCCESS" || item.status == "QUEUED") {
                                 totalDataSuccess++
                             }
                         }

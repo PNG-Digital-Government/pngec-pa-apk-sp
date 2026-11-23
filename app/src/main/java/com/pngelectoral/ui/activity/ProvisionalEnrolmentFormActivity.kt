@@ -152,56 +152,41 @@ class ProvisionalEnrolmentFormActivity : BaseActivity(), CoroutineScope {
 
         regionId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_REGION_ID, 0)
         provinceId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_PROVINCE_ID, 0)
-        districtId = loggedInDPOUserData.district.toInt()
-        llgId = loggedInDPOUserData.llg.toInt()
+        districtId = loggedInDPOUserData.district.toIntOrNull() ?: 0
 
-        llgId = securedSharedPreferenceWrapper.getInt(
-            "TEMP_LLGId",
-            0
-        )
-        wardId = loggedInDPOUserData.ward.toInt()
+        val tempLLGId = securedSharedPreferenceWrapper.getInt("TEMP_LLGId", 0)
+        llgId = if (tempLLGId != 0) tempLLGId else (loggedInDPOUserData.llg.toIntOrNull() ?: 0)
 
-        if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_DPO) {
-            wardId = securedSharedPreferenceWrapper.getInt(
-                "TEMP_WardId",
-                0
-            )
-        }
+        val tempWardId = securedSharedPreferenceWrapper.getInt("TEMP_WardId", 0)
+        wardId = if (tempWardId != 0) tempWardId else (loggedInDPOUserData.ward.toIntOrNull() ?: 0)
 
         locationId =
             securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LOCATION_ID, 0)
 
-        binding?.etProvince?.text =
-            securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_PROVINCE, "")
-        binding?.etOpenElectorate?.text = loggedInDPOUserData.districtName
-        binding?.etLLG?.text = loggedInDPOUserData.llgName
-        wardName = loggedInDPOUserData.wardName
-        getMKAWardNumberAndNameUsingCoroutines()
-
-        /*if (securedSharedPreferenceWrapper.getString("TEMP_LLGName", "").isNotEmpty()) {
-            binding?.etLLG?.text =
-                securedSharedPreferenceWrapper.getString("TEMP_LLGName", "")
+        val tempLLGName = securedSharedPreferenceWrapper.getString("TEMP_LLGName", "")
+        if (tempLLGName.isNotEmpty()) {
+            binding?.etLLG?.text = tempLLGName
+        } else {
+            binding?.etLLG?.text = loggedInDPOUserData.llgName
         }
 
-        if (securedSharedPreferenceWrapper.getString("TEMP_WardName", "").isNotEmpty()) {
-            val wardNumber = securedSharedPreferenceWrapper.getInt(
-                "TEMP_WardNumber",
-                0
-            )
-            val wardNumberString = if (wardNumber == 0)
-                ""
-            else
-                wardNumber.toString()
-            wardName = securedSharedPreferenceWrapper.getString(
-                "TEMP_WardName",
-                ""
-            )
-            if (wardNumberString.isEmpty()) {
-                binding?.etWardNoAndName?.text = wardName
+        val tempWardName = securedSharedPreferenceWrapper.getString("TEMP_WardName", "")
+        if (tempWardName.isNotEmpty()) {
+            wardName = tempWardName
+            val tempWardNumber = securedSharedPreferenceWrapper.getInt("TEMP_WardNumber", 0)
+            if (tempWardNumber > 0) {
+                binding?.etWardNoAndName?.text = "$tempWardNumber & $wardName"
             } else {
-                binding?.etWardNoAndName?.text = "$wardNumberString & $wardName"
+                binding?.etWardNoAndName?.text = wardName
             }
-        }*/
+        } else {
+            wardName = loggedInDPOUserData.wardName ?: ""
+            if (wardId != 0) {
+                getMKAWardNumberAndNameUsingCoroutines()
+            } else {
+                binding?.etWardNoAndName?.text = wardName
+            }
+        }
 
         if (locationId != 0) {
             binding?.etLocationOrVillage?.text =
@@ -209,44 +194,77 @@ class ProvisionalEnrolmentFormActivity : BaseActivity(), CoroutineScope {
             binding?.etLocationOrVillage?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
         }
 
-        /**Set voter's data from database*/
-        binding?.etMKADistrict?.text = loggedInDPOUserData.mkaDistrictName
-        mkaDistrictId = loggedInDPOUserData.mkaDistrict.toInt()
-        binding?.etMKALlg?.text = loggedInDPOUserData.mkallgName
-        mkaLlgId = loggedInDPOUserData.mkallg.toInt()
-        binding?.etMKAWard?.text = loggedInDPOUserData.mkaWardName
-        mkaWardId = loggedInDPOUserData.mkaWard.toInt()
-        /*binding?.etMKALocation?.text = loggedInDPOUserData.mkaLocationName
-        mkaLocationId = loggedInDPOUserData.mkaLocation.toInt()
-        binding?.etMKAClan?.text = loggedInDPOUserData.mkaClanName
-        mkaClanId = loggedInDPOUserData.mkaClanId*/
-        launch(Dispatchers.Main) {
-            val districtResult: List<MKAGeoListData>? = withContext(Dispatchers.IO) {
-                dataBaseInstance.geoListDao()?.all
-            } ?: kotlin.run { arrayListOf() }
-            mkaDistrictArray = districtResult?.let { ArrayList<MKAGeoListData>(it) }
-                ?: kotlin.run { arrayListOf() }
+        val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+        val mkaDistrictVal = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0
+        val isMkaUser = role == ApiConstants.ROLE_MKA || mkaDistrictVal > 0
 
-            val llgResult = mkaDistrictArray.filter { district ->
-                district.districtId == mkaDistrictId
+        if (isMkaUser) {
+            // MKA User (e.g. l.wanusim in NCD)
+            binding?.llProvince?.visibility = View.GONE
+            binding?.rlKMABioHeader?.visibility = View.VISIBLE
+            binding?.llKMABio?.visibility = View.VISIBLE
+            binding?.etOpenElectorate?.text = if (!loggedInDPOUserData.mkaDistrictName.isNullOrEmpty()) loggedInDPOUserData.mkaDistrictName else loggedInDPOUserData.districtName
+
+            binding?.etMKADistrict?.text = loggedInDPOUserData.mkaDistrictName
+            mkaDistrictId = mkaDistrictVal
+            binding?.etMKALlg?.text = loggedInDPOUserData.mkallgName
+            mkaLlgId = loggedInDPOUserData.mkallg?.toIntOrNull() ?: 0
+            binding?.etMKAWard?.text = loggedInDPOUserData.mkaWardName
+            mkaWardId = loggedInDPOUserData.mkaWard?.toIntOrNull() ?: 0
+
+            launch(Dispatchers.Main) {
+                val districtResult: List<MKAGeoListData>? = withContext(Dispatchers.IO) {
+                    dataBaseInstance.geoListDao()?.all
+                } ?: kotlin.run { arrayListOf() }
+                mkaDistrictArray = districtResult?.let { ArrayList<MKAGeoListData>(it) }
+                    ?: kotlin.run { arrayListOf() }
+
+                val llgResult = mkaDistrictArray.filter { district ->
+                    district.districtId == mkaDistrictId
+                }
+                if (llgResult.isNotEmpty())
+                    mkaLlgArray = Gson().fromJson<ArrayList<MKAGeoListModel.GeoListData.LlG>>(
+                        llgResult.single().llGs ?: "",
+                        object : TypeToken<ArrayList<MKAGeoListModel.GeoListData.LlG>?>() {}.type
+                    ) ?: kotlin.run { arrayListOf() }
+                val wardResult = mkaLlgArray.filter { llg ->
+                    llg.llgId == mkaLlgId
+                }
+                if (wardResult.isNotEmpty())
+                    mkaWardArray.addAll(wardResult.single().wards ?: arrayListOf())
+                val locationResult = mkaWardArray.filter { llg ->
+                    llg.wardId == mkaWardId
+                }
+                if (locationResult.isNotEmpty()) {
+                    mkaLocationArray.addAll(locationResult.single().locations ?: arrayListOf())
+                    mkaClanArray.addAll(locationResult.single().clans ?: arrayListOf())
+                }
             }
-            if (llgResult.isNotEmpty())
-                mkaLlgArray = Gson().fromJson<ArrayList<MKAGeoListModel.GeoListData.LlG>>(
-                    llgResult.single().llGs ?: "",
-                    object : TypeToken<ArrayList<MKAGeoListModel.GeoListData.LlG>?>() {}.type
-                ) ?: kotlin.run { arrayListOf() }
-            val wardResult = mkaLlgArray.filter { llg ->
-                llg.llgId == mkaLlgId
-            }
-            if (wardResult.isNotEmpty())
-                mkaWardArray.addAll(wardResult.single().wards ?: arrayListOf())
-            val locationResult = mkaWardArray.filter { llg ->
-                llg.wardId == mkaWardId
-            }
-            if (locationResult.isNotEmpty()) {
-                mkaLocationArray.addAll(locationResult.single().locations ?: arrayListOf())
-                mkaClanArray.addAll(locationResult.single().clans ?: arrayListOf())
-            }
+        } else {
+            // Non-MKA / Standard Provincial User (e.g. Testing2 in West Sepik / Telefomin)
+            binding?.llProvince?.visibility = View.VISIBLE
+            binding?.rlKMABioHeader?.visibility = View.GONE
+            binding?.llKMABio?.visibility = View.GONE
+
+            val savedProvince = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_PROVINCE, "")
+            binding?.etProvince?.text = if (savedProvince.isNotEmpty()) savedProvince else (loggedInDPOUserData.provinceName ?: "")
+            binding?.etOpenElectorate?.text = loggedInDPOUserData.districtName
+
+            mkaDistrictId = 0
+            mkaLlgId = 0
+            mkaWardId = 0
+            mkaLocationId = 0
+            mkaClanId = 0
+        }
+
+        if (mkaDistrictId != 0) {
+            binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+        }
+        if (mkaLlgId != 0) {
+            binding?.etMKALlg?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+        }
+        if (mkaWardId != 0) {
+            binding?.etMKAWard?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
         }
         if(mkaDistrictId != 0){
             binding?.etMKADistrict?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
@@ -1050,8 +1068,11 @@ class ProvisionalEnrolmentFormActivity : BaseActivity(), CoroutineScope {
     }
 
     fun checkMkaDataValid(): Boolean {
-        if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_MKA) {
+        val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+        val mkaDistrictVal = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0
+        val isMkaUser = role == ApiConstants.ROLE_MKA || mkaDistrictVal > 0
 
+        if (isMkaUser) {
             if (binding?.etMKALocation?.text?.trim()?.isEmpty() == true) {
                 showAlertMessage("Please select mka location/village")
                 return false
@@ -1068,33 +1089,25 @@ class ProvisionalEnrolmentFormActivity : BaseActivity(), CoroutineScope {
             withContext(Dispatchers.IO) {
                 dataBaseInstance.votersListDao().insert(updatedVoterInformation)
             }
-//            alert("New Voter added successfully") {
-//                okButton {
-//                    startActivity(
-//                        Intent(
-//                            this@ProvisionalEnrolmentFormActivity,
-//                            WardRollVoterListActivity::class.java
-//                        )
-//                    )
-//                    finishAffinity()
-//                }
-//            }.show()
 
-            if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_MKA) {
+            val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+            val mkaDistrictVal = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0
+            val isMkaUser = role == ApiConstants.ROLE_MKA || mkaDistrictVal > 0
+
+            if (isMkaUser) {
                 startActivity(
                     Intent(
                         this@ProvisionalEnrolmentFormActivity,
                         WardRollVoterListActivity::class.java
                     ).putExtra("CanEdit","NO")
+                     .putExtra(ApiConstants.FILTER_TYPE, ApiConstants.MKA_GEO_STRUCTURE)
                 )
-            }
-            else
-            {
+            } else {
                 startActivity(
                     Intent(
                         this@ProvisionalEnrolmentFormActivity,
                         WardRollVoterListActivity::class.java
-                    )
+                    ).putExtra(ApiConstants.FILTER_TYPE, ApiConstants.PNGEC_GEO_STRUCTURE)
                 )
             }
 

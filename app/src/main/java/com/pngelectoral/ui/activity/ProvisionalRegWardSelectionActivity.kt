@@ -78,85 +78,54 @@ class ProvisionalRegWardSelectionActivity : BaseActivity(), CoroutineScope {
         binding?.etProvince?.text =
             securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_PROVINCE, "")
 
-        when (securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")) {
-            ApiConstants.ROLE_DPO -> {
-                districtId = loggedInDPOUserData.district.toInt()
-                llgId =
-                    securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
-                wardId =
-                    securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
-                binding?.etDistrict?.text = loggedInDPOUserData.districtName
-                llgName =
-                    securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_LLG, "")
-                if (llgName.isNotEmpty()) {
-                    binding?.etLLG?.text = llgName
-                    binding?.ivLLG?.visibility = View.GONE
-                }
+        val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
+        val mkaDistrictInt = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0
+        val isMka = role == ApiConstants.ROLE_MKA || mkaDistrictInt > 0
 
-                wardName =
-                    securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "")
-                if (wardName.isNotEmpty()) {
-                    getWardNumberAndNameUsingCoroutines()
-                }
-                binding?.llRegion?.visibility = View.VISIBLE
-                binding?.llProvince?.visibility = View.VISIBLE
+        if (isMka) {
+            districtId = if (mkaDistrictInt != 0) mkaDistrictInt else (loggedInDPOUserData.district.toIntOrNull() ?: 0)
+            val prefMkaLLG = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_MKA_LLG_ID, 0)
+            llgId = if (prefMkaLLG != 0) prefMkaLLG else (loggedInDPOUserData.mkallg?.toIntOrNull() ?: (loggedInDPOUserData.llg.toIntOrNull() ?: 0))
+            val prefMkaWard = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_MKA_WARD_ID, 0)
+            wardId = if (prefMkaWard != 0) prefMkaWard else (loggedInDPOUserData.mkaWard?.toIntOrNull() ?: (loggedInDPOUserData.ward.toIntOrNull() ?: 0))
+
+            binding?.etDistrict?.text = if (!loggedInDPOUserData.mkaDistrictName.isNullOrEmpty()) loggedInDPOUserData.mkaDistrictName else loggedInDPOUserData.districtName
+            val prefMkaLLGName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_MKA_LLG, "")
+            llgName = if (prefMkaLLGName.isNotEmpty()) prefMkaLLGName else (loggedInDPOUserData.mkallgName ?: (loggedInDPOUserData.llgName ?: ""))
+            if (llgName.isNotEmpty()) {
+                binding?.etLLG?.text = llgName
+                binding?.ivLLG?.visibility = View.GONE
             }
 
-            ApiConstants.ROLE_MKA -> {
-                districtId = loggedInDPOUserData.mkaDistrict.toInt()
-                llgId = securedSharedPreferenceWrapper.getInt(
-                    ApiConstants.DPO_WORKING_ROLL_MKA_LLG_ID,
-                    0
-                )
-                wardId = securedSharedPreferenceWrapper.getInt(
-                    ApiConstants.DPO_WORKING_ROLL_MKA_WARD_ID,
-                    0
-                )
-                binding?.etDistrict?.text = loggedInDPOUserData.mkaDistrictName
-                llgName = securedSharedPreferenceWrapper.getString(
-                    ApiConstants.DPO_WORKING_ROLL_MKA_LLG,
-                    ""
-                )
-                if (llgName.isNotEmpty()) {
-                    binding?.etLLG?.text = llgName
-                    binding?.ivLLG?.visibility = View.GONE
-                }
+            val prefMkaWardName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_MKA_WARD, "")
+            wardName = if (prefMkaWardName.isNotEmpty()) prefMkaWardName else (loggedInDPOUserData.mkaWardName ?: (loggedInDPOUserData.wardName ?: ""))
+            if (wardName.isNotEmpty() && wardId != 0) {
+                getMKAWardNumberAndNameUsingCoroutines()
+            }
+            binding?.llRegion?.visibility = View.GONE
+            binding?.llProvince?.visibility = View.GONE
+        } else {
+            districtId = loggedInDPOUserData.district.toIntOrNull() ?: 0
+            val prefLLG = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
+            llgId = if (prefLLG != 0) prefLLG else (loggedInDPOUserData.llg.toIntOrNull() ?: 0)
+            val prefWard = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
+            wardId = if (prefWard != 0) prefWard else (loggedInDPOUserData.ward.toIntOrNull() ?: 0)
 
-                wardName = securedSharedPreferenceWrapper.getString(
-                    ApiConstants.DPO_WORKING_ROLL_MKA_WARD,
-                    ""
-                )
-                if (wardName.isNotEmpty()) {
-                    getMKAWardNumberAndNameUsingCoroutines()
-                }
-                binding?.llRegion?.visibility = View.GONE
-                binding?.llProvince?.visibility = View.GONE
+            binding?.etDistrict?.text = loggedInDPOUserData.districtName
+            val prefLLGName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_LLG, "")
+            llgName = if (prefLLGName.isNotEmpty()) prefLLGName else (loggedInDPOUserData.llgName ?: "")
+            if (llgName.isNotEmpty()) {
+                binding?.etLLG?.text = llgName
+                binding?.ivLLG?.visibility = View.GONE
             }
 
-            else -> {
-                districtId = loggedInDPOUserData.district.toInt()
-                llgId =
-                    securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
-                wardId =
-                    securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
-                binding?.etDistrict?.text = loggedInDPOUserData.districtName
-                llgName =
-                    securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_LLG, "")
-                if (llgName.isNotEmpty()) {
-                    binding?.etLLG?.text = llgName
-                    binding?.ivLLG?.visibility = View.GONE
-                }
-
-                wardName =
-                    securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "")
-                if (wardName.isNotEmpty()) {
-                    getWardNumberAndNameUsingCoroutines()
-                }
-                binding?.llRegion?.visibility = View.VISIBLE
-                binding?.llProvince?.visibility = View.VISIBLE
-                binding?.llRegion?.visibility = View.VISIBLE
-                binding?.llProvince?.visibility = View.VISIBLE
+            val prefWardName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "")
+            wardName = if (prefWardName.isNotEmpty()) prefWardName else (loggedInDPOUserData.wardName ?: "")
+            if (wardName.isNotEmpty() && wardId != 0) {
+                getWardNumberAndNameUsingCoroutines()
             }
+            binding?.llRegion?.visibility = View.VISIBLE
+            binding?.llProvince?.visibility = View.VISIBLE
         }
 
         /*binding?.etDistrict?.text =
@@ -271,6 +240,12 @@ class ProvisionalRegWardSelectionActivity : BaseActivity(), CoroutineScope {
 
 
     private fun proceedToProvisionalRegistration() {
+        if (llgName.isEmpty() && binding?.etLLG?.text.toString().isNotEmpty()) {
+            llgName = binding?.etLLG?.text.toString()
+        }
+        if (wardName.isEmpty() && binding?.etWardName?.text.toString().isNotEmpty()) {
+            wardName = binding?.etWardName?.text.toString()
+        }
 
         securedSharedPreferenceWrapper.putInt(
             "TEMP_LLGId",

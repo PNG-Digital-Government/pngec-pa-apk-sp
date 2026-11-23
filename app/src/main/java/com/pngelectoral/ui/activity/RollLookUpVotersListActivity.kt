@@ -73,16 +73,16 @@ class RollLookUpVotersListActivity : BaseActivity() {
             DatabaseClient.getInstance(this).appDatabase
 
         regionId = intent.getIntExtra("RegionId", 0)
-        regionName = intent.getStringExtra("RegionName")!!
+        regionName = intent.getStringExtra("RegionName") ?: ""
         provinceId = intent.getIntExtra("ProvinceId", 0)
         districtId = intent.getIntExtra("DistrictId", 0)
         wardId = intent.getIntExtra("WardId", 0)
         llgId = intent.getIntExtra("LLGId", 0)
-        firstNameSearch = intent.getStringExtra("FirstName")!!
-        lastNameSearch = intent.getStringExtra("LastName")!!
-        gender = intent.getStringExtra("Gender")!!
+        firstNameSearch = intent.getStringExtra("FirstName") ?: ""
+        lastNameSearch = intent.getStringExtra("LastName") ?: ""
+        gender = intent.getStringExtra("Gender") ?: ""
         wardNumber = intent.getIntExtra("WardNumber", 0)
-        wardName = intent.getStringExtra("WardName")!!
+        wardName = intent.getStringExtra("WardName") ?: ""
 
         setFooterData()
         setWardRollVotersListAdapter(transferInVotersListToInitiateAdapter)
@@ -389,13 +389,12 @@ class RollLookUpVotersListActivity : BaseActivity() {
                     )!!
 
                 dataBinding?.cvParent?.setOnClickListener {
-                    selectedPos = model?.electorId!!.toInt()
+                    selectedPos = model?.electorId?.toInt() ?: -1
                     dataBinding.cvParent.setBackgroundResource(R.color.lightGrey)
                     navigateToVoterDetailsScreen(model)
-                    notifyDataSetChanged()
                 }
 
-                if (selectedPos == model?.electorId!!.toInt()) {
+                if (selectedPos == (model?.electorId?.toInt() ?: -1)) {
                     dataBinding?.cvParent?.setBackgroundResource(R.color.lightGrey)
                 } else {
                     dataBinding?.cvParent?.setBackgroundResource(R.color.colorWhite)
