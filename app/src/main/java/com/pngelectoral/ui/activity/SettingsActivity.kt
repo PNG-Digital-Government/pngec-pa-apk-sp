@@ -2620,8 +2620,8 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
     private fun updateNationwideRollUI() {
         try {
             if (com.pngelectoral.data.offline.NationwideRollManager.isInstalled(this)) {
-                val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this)
-                binding?.tvNationwideRollStatus?.text = "National Roll Installed ($sizeMb MB - Tap to update)"
+                val sizeLabel = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeFormatted(this)
+                binding?.tvNationwideRollStatus?.text = "National Roll Installed ($sizeLabel - Tap to update)"
             } else {
                 binding?.tvNationwideRollStatus?.text = "Download National Roll (Offline DB)"
             }
@@ -2632,7 +2632,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
 
     private fun promptDownloadNationwideRoll() {
         val isInstalled = com.pngelectoral.data.offline.NationwideRollManager.isInstalled(this)
-        val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this)
+        val sizeLabel = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeFormatted(this)
 
         val options = arrayOf(
             "Download from Cloud Server (Wi-Fi)",
@@ -2640,7 +2640,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
         )
 
         val title = if (isInstalled) {
-            "National Roll Installed ($sizeMb MB)"
+            "National Roll Installed ($sizeLabel)"
         } else {
             "National Roll (Offline SQLite DB)"
         }
@@ -2772,7 +2772,11 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                     val destination = if (isZip) tempZipFile else tempFile
                     if (destination.exists()) destination.delete()
 
-                    val contentLength = connectedConn.contentLength.toLong()
+                    val contentLength = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                        connectedConn.contentLengthLong
+                    } else {
+                        connectedConn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                    }
                     val input = java.io.BufferedInputStream(connectedConn.inputStream, 8192)
                     val output = java.io.FileOutputStream(destination)
                     val buffer = ByteArray(8192)
@@ -2783,7 +2787,7 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                         output.write(buffer, 0, bytesRead)
                         totalDownloaded += bytesRead
                         if (contentLength > 0) {
-                            val progress = ((totalDownloaded * 100) / contentLength).toInt().coerceIn(0, 100)
+                            val progress = ((totalDownloaded * 100L) / contentLength).toInt().coerceIn(0, 100)
                             withContext(Dispatchers.Main) {
                                 progressDialog.progress = progress
                                 progressDialog.setMessage("Downloading National Roll: ${totalDownloaded / (1024 * 1024)} MB / ${contentLength / (1024 * 1024)} MB")
@@ -2828,19 +2832,42 @@ class SettingsActivity : BaseActivity(), CoroutineScope {
                         tempFile.renameTo(targetFile)
                     }
 
-                    success = targetFile.exists() && targetFile.length() > 0
+                    val fileReady = targetFile.exists() && targetFile.length() > 0
+                    val voterCount = if (fileReady) {
+                        com.pngelectoral.data.offline.NationwideRollManager.getInstalledVoterCount(this@SettingsActivity)
+                    } else {
+                        -1L
+                    }
+                    if (fileReady && voterCount >= 0) {
+                        success = true
+                    } else {
+                        if (targetFile.exists()) targetFile.delete()
+                        success = false
+                        errorMsg = "Downloaded file is not a valid National Roll SQLite database."
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
                 errorMsg = e.localizedMessage ?: "Unexpected download error"
             }
 
+            val finalVoterCount = if (success) {
+                com.pngelectoral.data.offline.NationwideRollManager.getInstalledVoterCount(this@SettingsActivity)
+            } else {
+                0L
+            }
+
             withContext(Dispatchers.Main) {
                 progressDialog.dismiss()
                 updateNationwideRollUI()
                 if (success) {
-                    val sizeMb = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeMb(this@SettingsActivity)
-                    showAlertMessage("National Electoral Roll downloaded and installed successfully ($sizeMb MB)!\n\nOffline search is now active in Roll Lookup.")
+                    val sizeLabel = com.pngelectoral.data.offline.NationwideRollManager.getInstalledSizeFormatted(this@SettingsActivity)
+                    if (finalVoterCount == 0L) {
+                        showAlertMessage("National Electoral Roll downloaded ($sizeLabel), but contains 0 voter records.\n\nPlease export the full roll on the server before using Offline Lookup.")
+                    } else {
+                        val formattedCount = java.text.NumberFormat.getInstance().format(finalVoterCount)
+                        showAlertMessage("National Electoral Roll downloaded and installed successfully ($sizeLabel, $formattedCount voters)!\n\nOffline search is now active in Roll Lookup.")
+                    }
                 } else {
                     showAlertMessage(if (errorMsg.isNotEmpty()) errorMsg else "Download failed. Please ensure file exists on server.")
                 }

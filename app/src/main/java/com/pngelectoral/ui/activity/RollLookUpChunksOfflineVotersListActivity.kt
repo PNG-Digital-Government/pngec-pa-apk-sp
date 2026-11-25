@@ -137,7 +137,11 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
         setFooterData()
         setUpRollLookupVoterListSearch()
         setOnclickListeners()
-        requestStoragePermission()
+        if (com.pngelectoral.data.offline.NationwideRollManager.isInstalled(this)) {
+            readProvinceFileData()
+        } else {
+            requestStoragePermission()
+        }
     }
 
     override fun onDestroy() {
@@ -292,7 +296,14 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
                         this@RollLookUpChunksOfflineVotersListActivity,
                         query,
                         com.pngelectoral.data.offline.NationwideRollManager.SearchType.NAME,
-                        limit = 100
+                        limit = 100,
+                        provinceId = provinceId,
+                        districtId = districtId,
+                        llgId = llgId,
+                        wardId = wardId,
+                        gender = gender,
+                        firstName = firstNameSearch,
+                        lastName = lastNameSearch
                     )
                 }
                 CommonMethods.hideProgress()
@@ -697,7 +708,7 @@ class RollLookUpChunksOfflineVotersListActivity : BaseActivity(), CoroutineScope
                     val result: OccupationList? = withContext(Dispatchers.IO) {
                         dataBaseInstance.occupationListDao()?.getOccupation(model.occupationFK)
                     }
-                    tvOccupation!!.text = "Occupation: " + result!!.occupationName
+                    tvOccupation?.text = "Occupation: " + (result?.occupationName ?: "Not Specified")
                 }
 
             } else {

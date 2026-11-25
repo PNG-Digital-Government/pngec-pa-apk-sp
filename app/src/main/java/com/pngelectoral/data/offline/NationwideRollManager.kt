@@ -142,6 +142,39 @@ object NationwideRollManager {
     }
 
     /**
+     * Returns human-readable size string (e.g. "452 MB" or "152 KB" when < 1 MB).
+     */
+    fun getInstalledSizeFormatted(context: Context): String {
+        val bytes = findNationwideRollFile(context)?.length() ?: 0L
+        if (bytes >= 1024L * 1024L) {
+            return "${bytes / (1024L * 1024L)} MB"
+        }
+        val kb = bytes / 1024L
+        return if (kb > 0) "$kb KB" else "$bytes B"
+    }
+
+    /**
+     * Returns total voter count in the installed SQLite roll, or -1 if invalid/unreadable.
+     */
+    fun getInstalledVoterCount(context: Context): Long {
+        val dbFile = findNationwideRollFile(context) ?: return -1L
+        var db: SQLiteDatabase? = null
+        return try {
+            db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            db.rawQuery("SELECT COUNT(*) FROM voterslist", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            -1L
+        } finally {
+            try {
+                db?.close()
+            } catch (ignored: Exception) {}
+        }
+    }
+
+    /**
      * Validates SHA-256 checksum of the SQLite database against its .sha256 companion file if present.
      */
     fun verifyChecksum(dbFile: File): Boolean {
@@ -180,7 +213,14 @@ object NationwideRollManager {
         context: Context,
         query: String,
         type: SearchType = SearchType.NAME,
-        limit: Int = 50
+        limit: Int = 50,
+        provinceId: Int = 0,
+        districtId: Int = 0,
+        llgId: Int = 0,
+        wardId: Int = 0,
+        gender: String = "",
+        firstName: String = "",
+        lastName: String = ""
     ): List<OfflineRollVoter> {
         val dbFile = findNationwideRollFile(context) ?: return emptyList()
 
@@ -196,31 +236,78 @@ object NationwideRollManager {
         try {
             db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
 
-            val (selectionSql, selectionArgs) = when (type) {
+            val whereClauses = mutableListOf<String>()
+            val argsList = mutableListOf<String>()
+
+            if (wardId > 0) {
+                whereClauses.add("wardId = ?")
+                argsList.add(wardId.toString())
+            } else if (llgId > 0) {
+                whereClauses.add("llgId = ?")
+                argsList.add(llgId.toString())
+            } else if (districtId > 0) {
+                whereClauses.add("districtId = ?")
+                argsList.add(districtId.toString())
+            } else if (provinceId > 0) {
+                whereClauses.add("provinceId = ?")
+                argsList.add(provinceId.toString())
+            }
+
+            if (gender.isNotEmpty()) {
+                whereClauses.add("gender = ?")
+                argsList.add(gender)
+            }
+
+            when (type) {
                 SearchType.SEVISPASS_ID -> {
-                    "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
-                            "FROM voterslist WHERE sevisPassId = ? LIMIT $limit" to arrayOf(query.trim())
+                    whereClauses.add("sevisPassId = ?")
+                    argsList.add(query.trim())
                 }
                 SearchType.ELECTOR_ID -> {
-                    "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
-                            "FROM voterslist WHERE electorId = ? LIMIT $limit" to arrayOf(query.trim())
+                    whereClauses.add("electorId = ?")
+                    argsList.add(query.trim())
                 }
                 SearchType.NAME -> {
-                    val trimmed = query.trim()
-                    val parts = trimmed.split("\\s+".toRegex()).filter { it.isNotEmpty() }
-                    if (parts.size >= 2) {
-                        val first = parts[0]
-                        val last = parts.subList(1, parts.size).joinToString(" ")
-                        "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
-                                "FROM voterslist WHERE voterName LIKE ? OR (fName LIKE ? AND lName LIKE ?) OR (lName LIKE ? AND fName LIKE ?) LIMIT $limit" to
-                                arrayOf("%$trimmed%", "$first%", "$last%", "$first%", "$last%")
+                    val fTrim = firstName.trim()
+                    val lTrim = lastName.trim()
+                    if (fTrim.isNotEmpty() && lTrim.isNotEmpty()) {
+                        addPrefixRangeFilter("lName", lTrim, whereClauses, argsList)
+                        addPrefixRangeFilter("fName", fTrim, whereClauses, argsList)
+                    } else if (lTrim.isNotEmpty()) {
+                        addPrefixRangeFilter("lName", lTrim, whereClauses, argsList)
+                    } else if (fTrim.isNotEmpty()) {
+                        addPrefixRangeFilter("fName", fTrim, whereClauses, argsList)
                     } else {
-                        "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
-                                "FROM voterslist WHERE voterName LIKE ? OR lName LIKE ? OR fName LIKE ? LIMIT $limit" to
-                                arrayOf("$trimmed%", "$trimmed%", "$trimmed%")
+                        val trimmed = query.trim()
+                        if (trimmed.isNotEmpty()) {
+                            val parts = trimmed.split("\\s+".toRegex()).filter { it.isNotEmpty() }
+                            if (parts.size >= 2) {
+                                val first = parts[0]
+                                val last = parts.subList(1, parts.size).joinToString(" ")
+                                val (fLo, fHi) = prefixBounds(first)
+                                val (lLo, lHi) = prefixBounds(last)
+                                whereClauses.add(
+                                    "((fName COLLATE NOCASE >= ? AND fName COLLATE NOCASE < ? AND lName COLLATE NOCASE >= ? AND lName COLLATE NOCASE < ?) " +
+                                        "OR (lName COLLATE NOCASE >= ? AND lName COLLATE NOCASE < ? AND fName COLLATE NOCASE >= ? AND fName COLLATE NOCASE < ?))"
+                                )
+                                argsList.addAll(listOf(fLo, fHi, lLo, lHi, fLo, fHi, lLo, lHi))
+                            } else {
+                                val (lo, hi) = prefixBounds(trimmed)
+                                whereClauses.add(
+                                    "((lName COLLATE NOCASE >= ? AND lName COLLATE NOCASE < ?) " +
+                                        "OR (fName COLLATE NOCASE >= ? AND fName COLLATE NOCASE < ?))"
+                                )
+                                argsList.addAll(listOf(lo, hi, lo, hi))
+                            }
+                        }
                     }
                 }
             }
+
+            val whereSql = if (whereClauses.isNotEmpty()) "WHERE " + whereClauses.joinToString(" AND ") else ""
+            val selectionSql = "SELECT electorId, voterName, lName, fName, gender, dob, provinceId, districtId, llgId, wardId, locationId, status, sevisPassId, sevisPassStatus " +
+                "FROM voterslist $whereSql LIMIT $limit"
+            val selectionArgs = argsList.toTypedArray()
 
             db.rawQuery(selectionSql, selectionArgs).use { cursor ->
                 while (cursor.moveToNext()) {
@@ -253,5 +340,28 @@ object NationwideRollManager {
         }
 
         return results
+    }
+
+    private fun prefixBounds(prefix: String): Pair<String, String> {
+        val lower = prefix.lowercase(java.util.Locale.US)
+        val lastChar = lower[lower.length - 1]
+        val upper = if (lastChar == '\uFFFF') {
+            "$lower\uFFFF"
+        } else {
+            lower.dropLast(1) + (lastChar.toInt() + 1).toChar()
+        }
+        return lower to upper
+    }
+
+    private fun addPrefixRangeFilter(
+        column: String,
+        prefix: String,
+        whereClauses: MutableList<String>,
+        argsList: MutableList<String>
+    ) {
+        val (lower, upper) = prefixBounds(prefix)
+        whereClauses.add("$column COLLATE NOCASE >= ? AND $column COLLATE NOCASE < ?")
+        argsList.add(lower)
+        argsList.add(upper)
     }
 }
