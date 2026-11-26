@@ -695,49 +695,9 @@ class HomeActivity : BaseActivity(), CoroutineScope {
     }
 
     private fun navigateToSyncScreen(filterType: String) {
-        showSyncSelectionOptions(filterType)
-    }
-
-    private fun showSyncSelectionOptions(filterType: String) {
-        val syncOptions: ArrayList<String> = ArrayList()
-        syncOptions.add("Data Only")
-        //syncOptions.add("Data with Images")
-        syncOptions.add("Data and Images")
-        val syncOptionsList = syncOptions.toArray(arrayOfNulls<String>(syncOptions.size))
-
-        val mBuilder =
-            AlertDialog.Builder(this)
-        val selectionValue = -1
-        mBuilder.setTitle("Choose Sync Option")
-
-        mBuilder.setSingleChoiceItems(
-            syncOptionsList,
-            selectionValue
-        ) { dialogInterface, clickItem ->
-            when (clickItem) {
-                0 -> {
-                    val intent = Intent(this, VotersDataOnlySyncActivity::class.java)
-                    intent.putExtra(ApiConstants.SYNC_DATA_OPTION, "")
-                    intent.putExtra(ApiConstants.FILTER_TYPE,filterType)
-                    startActivity(intent)
-                }
-//                1 -> {
-//                    val intent = Intent(this, VotersSyncWithDataAndImageActivity::class.java)
-//                    intent.putExtra(ApiConstants.SYNC_DATA_OPTION, "")
-//                    intent.putExtra(ApiConstants.FILTER_TYPE,filterType)
-//                    startActivity(intent)
-//                }
-                1 -> {
-                    val intent = Intent(this, VotersSyncWithDataAndImageActivity::class.java)
-                    intent.putExtra(ApiConstants.SYNC_DATA_OPTION, "dataImages")
-                    intent.putExtra(ApiConstants.FILTER_TYPE,filterType)
-                    startActivity(intent)
-                }
-            }
-            dialogInterface.dismiss()
-        }
-        val mDialog = mBuilder.create()
-        mDialog.show()
+        val intent = Intent(this, SyncScheduleActivity::class.java)
+        intent.putExtra(ApiConstants.FILTER_TYPE, filterType)
+        startActivity(intent)
     }
 
     private fun showValidationMessage(message: String) {
@@ -906,7 +866,7 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                 setPadding(toPx(12), toPx(10), toPx(12), toPx(10))
             }
             summaryBox.addView(TextView(this@HomeActivity).apply {
-                text = if (online) "Connection: ONLINE (Auto-sync ready)" else "Connection: OFFLINE (Saved locally)"
+                text = if (online) "Connection: ONLINE (Ready for scheduled sync)" else "Connection: OFFLINE (Saved locally)"
                 setTextColor(if (online) Color.parseColor("#1B5E20") else Color.parseColor("#B71C1C"))
                 textSize = 13f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -1013,6 +973,18 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                         setTextColor(Color.parseColor("#334155"))
                         textSize = 12f
                     })
+                    if (ev.reportPath.isNotEmpty() && File(ev.reportPath).exists()) {
+                        card.addView(TextView(this@HomeActivity).apply {
+                            text = "Tap to open PDF report"
+                            setTextColor(Color.parseColor("#0D47A1"))
+                            textSize = 11f
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setPadding(0, toPx(4), 0, 0)
+                        })
+                        card.setOnClickListener {
+                            openSyncReportFile(ev.reportPath)
+                        }
+                    }
                     historyListContainer.addView(card)
                 }
             }
@@ -1080,26 +1052,12 @@ class HomeActivity : BaseActivity(), CoroutineScope {
 
             if (pendingData > 0 || pendingImages > 0) {
                 val syncNowBtn = Button(this@HomeActivity).apply {
-                    text = "Sync Pending"
+                    text = "Go to Sync"
                     textSize = 11.5f
                     isAllCaps = false
                     setOnClickListener {
                         dialog.dismiss()
-                        if (NetworkStatusMonitor.checkCurrentlyOnline(this@HomeActivity)) {
-                            SyncV2Worker.enqueueWardSync(this@HomeActivity, wardId = 0, isImmediate = true)
-                            Toast.makeText(
-                                this@HomeActivity,
-                                "Background sync started for $pendingData record(s) and $pendingImages photo(s).",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            Toast.makeText(
-                                this@HomeActivity,
-                                "Device is Offline. Sync queued and will run automatically once online.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            SyncV2Worker.enqueueWardSync(this@HomeActivity, wardId = 0, isImmediate = false)
-                        }
+                        showSyncAndSettingsPasswordOption(true, ApiConstants.PNGEC_GEO_STRUCTURE)
                     }
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginEnd = toPx(4)

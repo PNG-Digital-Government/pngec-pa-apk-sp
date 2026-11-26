@@ -1089,15 +1089,7 @@ class ProvisionalEnrolmentFormActivity : BaseActivity(), CoroutineScope {
             withContext(Dispatchers.IO) {
                 dataBaseInstance.votersListDao().insert(updatedVoterInformation)
             }
-            try {
-                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(
-                    this@ProvisionalEnrolmentFormActivity,
-                    wardId = 0,
-                    isImmediate = true
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            // Feedback 6: Sync is only started when the DPO explicitly schedules it from the Sync screen.
 
             val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
             val mkaDistrictVal = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0

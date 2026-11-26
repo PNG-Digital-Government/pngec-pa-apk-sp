@@ -1,28 +1,32 @@
 package com.pngelectoral.datasync
 
+import ApiConstants
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.pngelectoral.R
 import com.pngelectoral.data.db.DatabaseClient
 import com.pngelectoral.ui.model.DPOUserData
 import com.pngelectoral.ui.model.VotersList
-import ApiConstants
-import android.provider.Settings
 import com.pngelectoral.utility.sharedPreference.SecuredSharedPreferenceWrapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Phase 1: Kotlin WorkManager Background Sync Worker
- * Operates offline-first (like WhatsApp media upload):
- * 1. Data first: Uploads voter demographic batches via SyncV2Manager
- * 2. Images second: Asynchronously uploads profile & form photos
- * 3. Chained and retried with exponential backoff on network failures
+ * Feedback 6: Explicit Background Scheduled Sync Worker.
+ * Runs ONLY when the DPO explicitly schedules sync via "Start Sync":
+ * 0. Registers notification alert: "Sync for Ward {Name and number} has been started."
+ * 1. Generates & saves Field Tally Summary Report BEFORE syncing; registers alert with filename & path.
+ * 2. Syncs all pending voter data, voter profile photos, and Form 11 images; registers alerts on network disruption & completion count.
+ * 3. Generates & saves Sync Voters Data Report; registers final alert and marks the schedule complete.
  */
 class SyncV2Worker(
     private val appContext: Context,
@@ -34,17 +38,22 @@ class SyncV2Worker(
         const val NOTIFICATION_ID = 1001
         const val TAG = "PNGEC_SYNC_V2_WORKER"
         const val KEY_WARD_ID = "KEY_WARD_ID"
+        const val KEY_SCHEDULE_ID = "KEY_SCHEDULE_ID"
+        const val KEY_FILTER_TYPE = "KEY_FILTER_TYPE"
 
-        /**
-         * Enqueues background sync job when a Ward is marked complete or user taps "Sync Now".
-         */
-        fun enqueueWardSync(context: Context, wardId: Int = 0, isImmediate: Boolean = false) {
+        fun enqueueScheduledSync(
+            context: Context,
+            scheduleId: String,
+            filterType: String = ApiConstants.PNGEC_GEO_STRUCTURE
+        ) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
-                .setRequiresBatteryNotLow(true)
                 .build()
 
-            val data = workDataOf(KEY_WARD_ID to wardId)
+            val data = workDataOf(
+                KEY_SCHEDULE_ID to scheduleId,
+                KEY_FILTER_TYPE to filterType
+            )
 
             val syncRequest = OneTimeWorkRequestBuilder<SyncV2Worker>()
                 .setConstraints(constraints)
@@ -53,48 +62,47 @@ class SyncV2Worker(
                 .addTag(TAG)
                 .build()
 
-            val workManager = WorkManager.getInstance(context)
-            if (isImmediate) {
-                workManager.enqueueUniqueWork(
-                    "PNGEC_IMMEDIATE_SYNC",
-                    ExistingWorkPolicy.REPLACE,
-                    syncRequest
-                )
-            } else {
-                workManager.enqueueUniqueWork(
-                    "PNGEC_WARD_SYNC_${wardId}",
-                    ExistingWorkPolicy.KEEP,
-                    syncRequest
-                )
-            }
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                "PNGEC_SCHEDULED_SYNC_$scheduleId",
+                ExistingWorkPolicy.KEEP,
+                syncRequest
+            )
         }
 
-        /**
-         * Enqueues periodic background sync (every 15 minutes when CONNECTED)
-         * Automatically pushes unsynced records to server whenever field network becomes available.
-         */
-        fun enqueuePeriodicSync(context: Context) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-
-            val periodicSyncRequest = PeriodicWorkRequestBuilder<SyncV2Worker>(15, TimeUnit.MINUTES)
-                .setConstraints(constraints)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .addTag(TAG)
-                .build()
-
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "PNGEC_PERIODIC_SYNC",
-                ExistingPeriodicWorkPolicy.KEEP,
-                periodicSyncRequest
+        fun enqueueWardSync(context: Context, wardId: Int = 0, isImmediate: Boolean = false) {
+            val activeScheduleId = BackgroundJobTracker.getActiveScheduleId(context)
+            if (activeScheduleId.isBlank()) return
+            enqueueScheduledSync(
+                context = context,
+                scheduleId = activeScheduleId,
+                filterType = BackgroundJobTracker.getActiveFilterType(context)
             )
         }
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        showProgressNotification("Voter Sync in Progress", "Preparing records...", ongoing = true)
-        BackgroundJobTracker.updateSyncProgress(true, "Checking pending voter records...")
+        val scheduleId = inputData.getString(KEY_SCHEDULE_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: BackgroundJobTracker.getActiveScheduleId(appContext)
+
+        if (scheduleId.isBlank()) {
+            return@withContext Result.success()
+        }
+
+        val filterType = inputData.getString(KEY_FILTER_TYPE)
+            ?.takeIf { it.isNotBlank() }
+            ?: BackgroundJobTracker.getActiveFilterType(appContext)
+
+        val wardContext = SyncReportGenerator.resolveWardContext(appContext, filterType)
+        val wardLabel = wardContext.wardDisplay
+
+        showProgressNotification("Scheduled Sync Running", "Preparing Ward $wardLabel...", ongoing = true)
+        BackgroundJobTracker.updateSyncProgress(true, "Running sync for Ward $wardLabel...")
+        BackgroundJobTracker.updateSchedule(
+            context = appContext,
+            scheduleId = scheduleId,
+            status = "RUNNING"
+        )
 
         val db = DatabaseClient.getInstance(appContext).appDatabase.votersListDao()
         val pref = SecuredSharedPreferenceWrapper(appContext, "png_electoral")
@@ -107,22 +115,53 @@ class SyncV2Worker(
         var totalImageSuccess = 0
         var totalImageFailed = 0
         val processedNames = linkedSetOf<String>()
+        val syncedForReport = mutableListOf<VotersList>()
+        val failedForReport = mutableListOf<VotersList>()
 
         try {
-            // STEP 1: DATA FIRST - Fetch all unsynced voters
-            val unsyncedVoters = db.updatedDataOnlyVotersList
-            if (!unsyncedVoters.isNullOrEmpty()) {
-                val origStatusMap = HashMap<VotersList, String>()
-                for (v in unsyncedVoters) {
-                    origStatusMap[v] = v.status ?: "UPDATED"
+            // STEP 0 & 1 (Once per schedule): Register start notification + generate pre-sync Field Tally Summary Report
+            val isFirstRunForSchedule = BackgroundJobTracker.claimStartNotificationForSchedule(appContext, scheduleId)
+            if (isFirstRunForSchedule) {
+                BackgroundJobTracker.recordEvent(
+                    context = appContext,
+                    category = "SYNC",
+                    title = "Sync Started",
+                    detail = "Sync for Ward $wardLabel has been started.",
+                    status = "RUNNING"
+                )
+
+                showProgressNotification("Generating Field Tally Report", "Saving pre-sync voter list for Ward $wardLabel...", ongoing = true)
+                val fieldTallyReport = SyncReportGenerator.generateFieldTallySummaryPdf(appContext, filterType)
+                BackgroundJobTracker.updateSchedule(
+                    context = appContext,
+                    scheduleId = scheduleId,
+                    status = "RUNNING",
+                    fieldTallyReportPath = fieldTallyReport.fullPath
+                )
+                BackgroundJobTracker.recordEvent(
+                    context = appContext,
+                    category = "SYNC",
+                    title = "Field Tally Summary Report Generated",
+                    detail = "File: ${fieldTallyReport.fileName}\nSaved at: ${fieldTallyReport.fullPath}\nRecords included: ${fieldTallyReport.recordCount}",
+                    status = "SUCCESS",
+                    reportPath = fieldTallyReport.fullPath
+                )
+            }
+
+            // STEP 2A: DATA SYNC - All pending voter records
+            val unsyncedVoters = db.updatedDataOnlyVotersList ?: emptyList()
+            if (unsyncedVoters.isNotEmpty()) {
+                val origStatusMap = HashMap<Int, String>()
+                unsyncedVoters.forEach { v ->
+                    origStatusMap[v.tempElectorId] = v.status ?: "UPDATED"
                 }
 
                 val batchSize = 50
                 val chunks = unsyncedVoters.chunked(batchSize)
 
                 for ((index, batch) in chunks.withIndex()) {
-                    val statusMsg = "Uploading voter batch ${index + 1} of ${chunks.size} (${batch.size} records)..."
-                    showProgressNotification("Auto-Syncing Voters", statusMsg, ongoing = true)
+                    val statusMsg = "Syncing voter batch ${index + 1} of ${chunks.size} (${batch.size} record(s))..."
+                    showProgressNotification("Syncing Ward $wardLabel", statusMsg, ongoing = true)
                     BackgroundJobTracker.updateSyncProgress(true, statusMsg)
 
                     val batchRes = SyncV2Manager.syncBatchAsync(
@@ -134,16 +173,21 @@ class SyncV2Worker(
                     )
 
                     if (!batchRes.status && batchRes.results.isEmpty()) {
-                        totalDataFailed += batch.size
-                        BackgroundJobTracker.updateSyncProgress(false, "Internet connection lost; auto-sync will retry shortly.")
+                        BackgroundJobTracker.updateSyncProgress(false, "Internet disrupted during sync; will retry automatically.")
+                        BackgroundJobTracker.updateSchedule(
+                            context = appContext,
+                            scheduleId = scheduleId,
+                            status = "PAUSED_OFFLINE",
+                            recordsAffected = "$totalDataSuccess voter(s), $totalImageSuccess file(s) so far"
+                        )
                         BackgroundJobTracker.recordEvent(
                             context = appContext,
                             category = "SYNC",
-                            title = "Auto-Sync Paused (Offline / Network Error)",
-                            detail = "${batch.size} voter record(s) waiting for internet. Will retry automatically.",
+                            title = "Internet Disrupted During Sync",
+                            detail = "Sync for Ward $wardLabel paused due to network interruption. Will retry automatically once connection is restored.",
                             status = "WARNING"
                         )
-                        showProgressNotification("Voter Sync Paused", "Network unavailable. Will retry automatically.", ongoing = false)
+                        showProgressNotification("Sync Paused (Offline)", "Internet disrupted. Will resume automatically when online.", ongoing = false)
                         return@withContext Result.retry()
                     }
 
@@ -156,12 +200,15 @@ class SyncV2Worker(
                             .filter { it.isNotBlank() }.joinToString(" ").trim()
                         val displayName = if (fullName.isNotEmpty()) fullName else "Elector #${voter.electorId}"
                         processedNames.add(displayName)
-                        val origStatus = origStatusMap[voter] ?: "UPDATED"
+                        val origStatus = origStatusMap[voter.tempElectorId] ?: (voter.status ?: "UPDATED")
 
+                        val reportRow = cloneForReport(voter, origStatus, if (ok) "SUCCESS" else (item?.errorMessage ?: batchRes.message ?: "Failed"))
                         if (ok) {
                             totalDataSuccess++
+                            syncedForReport.add(reportRow)
                         } else {
                             totalDataFailed++
+                            failedForReport.add(reportRow)
                         }
 
                         val hasPhotos = !voter.electorProfileImage.isNullOrEmpty() || !voter.electorFormImage.isNullOrEmpty()
@@ -180,26 +227,25 @@ class SyncV2Worker(
                 }
             }
 
-            // STEP 2: IMAGES SECOND - Resumable independent image uploads
-            val votersWithImages = db.updatedImageOnlyVotersList
-            if (!votersWithImages.isNullOrEmpty()) {
-                var imgCount = 0
+            // STEP 2B: IMAGES SYNC - Voter profile photos & Form 11 images
+            val votersWithImages = db.updatedImageOnlyVotersList ?: emptyList()
+            if (votersWithImages.isNotEmpty()) {
+                var imgIndex = 0
                 for (voter in votersWithImages) {
-                    imgCount++
+                    imgIndex++
                     val fullName = listOf(voter.fName ?: "", voter.lName ?: "")
                         .filter { it.isNotBlank() }.joinToString(" ").trim()
                     val displayName = if (fullName.isNotEmpty()) fullName else "Elector #${voter.electorId}"
                     processedNames.add(displayName)
 
-                    val imgStatusMsg = "Uploading photos for $displayName ($imgCount/${votersWithImages.size})..."
-                    showProgressNotification("Auto-Syncing Photos", imgStatusMsg, ongoing = true)
+                    val imgStatusMsg = "Uploading photos for $displayName ($imgIndex/${votersWithImages.size})..."
+                    showProgressNotification("Syncing Photos - Ward $wardLabel", imgStatusMsg, ongoing = true)
                     BackgroundJobTracker.updateSyncProgress(true, imgStatusMsg)
 
                     var allImagesUploaded = true
                     var uploadedForVoter = 0
                     var failedForVoter = 0
 
-                    // Profile Image
                     if (!voter.electorProfileImage.isNullOrEmpty()) {
                         val profRes = SyncV2Manager.uploadVoterImageAsync(
                             context = appContext,
@@ -215,10 +261,26 @@ class SyncV2Worker(
                             allImagesUploaded = false
                             totalImageFailed++
                             failedForVoter++
+                            if (profRes.message?.contains("Upload failed", ignoreCase = true) == true) {
+                                BackgroundJobTracker.updateSchedule(
+                                    context = appContext,
+                                    scheduleId = scheduleId,
+                                    status = "PAUSED_OFFLINE",
+                                    recordsAffected = "$totalDataSuccess voter(s), $totalImageSuccess file(s) so far"
+                                )
+                                BackgroundJobTracker.recordEvent(
+                                    context = appContext,
+                                    category = "SYNC",
+                                    title = "Internet Disrupted During Photo Sync",
+                                    detail = "Photo upload interrupted for $displayName in Ward $wardLabel. Will retry automatically.",
+                                    status = "WARNING"
+                                )
+                                showProgressNotification("Sync Paused (Offline)", "Photo upload interrupted. Will retry automatically.", ongoing = false)
+                                return@withContext Result.retry()
+                            }
                         }
                     }
 
-                    // Form Image
                     if (!voter.electorFormImage.isNullOrEmpty()) {
                         val formRes = SyncV2Manager.uploadVoterImageAsync(
                             context = appContext,
@@ -234,14 +296,39 @@ class SyncV2Worker(
                             allImagesUploaded = false
                             totalImageFailed++
                             failedForVoter++
+                            if (formRes.message?.contains("Upload failed", ignoreCase = true) == true) {
+                                BackgroundJobTracker.updateSchedule(
+                                    context = appContext,
+                                    scheduleId = scheduleId,
+                                    status = "PAUSED_OFFLINE",
+                                    recordsAffected = "$totalDataSuccess voter(s), $totalImageSuccess file(s) so far"
+                                )
+                                BackgroundJobTracker.recordEvent(
+                                    context = appContext,
+                                    category = "SYNC",
+                                    title = "Internet Disrupted During Form 11 Sync",
+                                    detail = "Form 11 upload interrupted for $displayName in Ward $wardLabel. Will retry automatically.",
+                                    status = "WARNING"
+                                )
+                                showProgressNotification("Sync Paused (Offline)", "Form 11 upload interrupted. Will retry automatically.", ongoing = false)
+                                return@withContext Result.retry()
+                            }
                         }
                     }
 
-                    // Mark image as uploaded ONLY if every attached image actually succeeded
                     if (allImagesUploaded) {
                         voter.isImageUploaded = 1
                         db.update(voter)
                         db.markImageAsUploaded(voter.electorId, voter.uploadId ?: "")
+                    }
+
+                    if (syncedForReport.none { it.tempElectorId == voter.tempElectorId && it.electorId == voter.electorId }) {
+                        val reportRow = cloneForReport(
+                            voter,
+                            voter.status ?: "UPDATED",
+                            if (allImagesUploaded) "SUCCESS" else "Photo Upload Failed"
+                        )
+                        if (allImagesUploaded) syncedForReport.add(reportRow) else failedForReport.add(reportRow)
                     }
 
                     val photoLabel = when {
@@ -263,61 +350,86 @@ class SyncV2Worker(
                 }
             }
 
-            val didWork = (totalDataSuccess + totalDataFailed + totalImageSuccess + totalImageFailed) > 0
-            val dailyPdfPath = if (didWork) DailySyncReportHelper.generateConsolidatedDailyPdf(appContext) else ""
-            val namesPreview = if (processedNames.size <= 3) {
-                processedNames.joinToString(", ")
-            } else {
-                processedNames.take(3).joinToString(", ") + " +${processedNames.size - 3} more"
-            }
+            // Completion count notification
+            val affectedSummary = "$totalDataSuccess voter(s), $totalImageSuccess file(s)"
+            BackgroundJobTracker.recordEvent(
+                context = appContext,
+                category = "SYNC",
+                title = "Sync Upload Completed",
+                detail = "Ward $wardLabel: Synced $totalDataSuccess voter(s) and $totalImageSuccess file(s)." +
+                    if (totalDataFailed + totalImageFailed > 0) " ($totalDataFailed record(s), $totalImageFailed file(s) failed)" else "",
+                status = if (totalDataFailed + totalImageFailed > 0) "WARNING" else "SUCCESS"
+            )
 
-            if (totalDataFailed > 0 || totalImageFailed > 0) {
-                val summary = "Voters: $namesPreview\nSynced $totalDataSuccess record(s) & $totalImageSuccess photo(s). Waiting to retry $totalDataFailed record(s), $totalImageFailed photo(s)."
-                BackgroundJobTracker.updateSyncProgress(false, summary)
-                if (didWork) {
-                    BackgroundJobTracker.recordEvent(
-                        context = appContext,
-                        category = "SYNC",
-                        title = "Auto-Sync Needs Retry",
-                        detail = summary,
-                        status = "WARNING",
-                        reportPath = dailyPdfPath
-                    )
-                }
-                showProgressNotification("Voter Sync Incomplete", "$totalImageFailed photo(s) / $totalDataFailed record(s) pending retry.", ongoing = false)
-                return@withContext Result.retry()
-            }
+            // STEP 3: Generate & Save Sync Voters Data Report + Final Alert
+            showProgressNotification("Generating Sync Report", "Saving Sync Voters Data Report for Ward $wardLabel...", ongoing = true)
+            DailySyncReportHelper.generateConsolidatedDailyPdf(appContext)
+            val syncDataReport = SyncReportGenerator.generateSyncVotersDataPdf(
+                context = appContext,
+                syncedVoters = syncedForReport,
+                failedVoters = failedForReport,
+                filterType = filterType
+            )
 
-            if (didWork) {
-                val summary = "Voters: $namesPreview\nUploaded $totalDataSuccess record(s) and $totalImageSuccess photo(s). Added to Today's Report."
-                BackgroundJobTracker.updateSyncProgress(false, summary)
-                BackgroundJobTracker.recordEvent(
-                    context = appContext,
-                    category = "SYNC",
-                    title = "Background Sync Completed",
-                    detail = summary,
-                    status = "SUCCESS",
-                    reportPath = dailyPdfPath
-                )
-                showProgressNotification("Sync Completed", "$totalDataSuccess voter(s) & $totalImageSuccess photo(s) uploaded ($namesPreview).", ongoing = false)
-            } else {
-                BackgroundJobTracker.updateSyncProgress(false, "All records up to date (0 pending)")
-                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.cancel(NOTIFICATION_ID)
-            }
+            val completedAt = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date())
+            val finalStatus = if (totalDataFailed + totalImageFailed > 0) "COMPLETED_WITH_ERRORS" else "COMPLETED"
+            BackgroundJobTracker.updateSchedule(
+                context = appContext,
+                scheduleId = scheduleId,
+                status = finalStatus,
+                dateCompleted = completedAt,
+                recordsAffected = affectedSummary,
+                syncReportPath = syncDataReport.fullPath,
+                clearActive = true
+            )
+
+            BackgroundJobTracker.updateSyncProgress(false, "Sync completed for Ward $wardLabel ($affectedSummary)")
+            BackgroundJobTracker.recordEvent(
+                context = appContext,
+                category = "SYNC",
+                title = "Sync Voters Data Report & Sync Complete",
+                detail = "Report: ${syncDataReport.fileName}\nSaved at: ${syncDataReport.fullPath}\nTotal synced: $affectedSummary",
+                status = "SUCCESS",
+                reportPath = syncDataReport.fullPath
+            )
+            showProgressNotification(
+                "Sync Completed - Ward $wardLabel",
+                "Synced $affectedSummary. Sync Voters Data Report saved.",
+                ongoing = false
+            )
             return@withContext Result.success()
 
         } catch (e: Exception) {
             BackgroundJobTracker.updateSyncProgress(false, "Sync paused: ${e.message ?: "Unexpected error"} (retry scheduled)")
+            BackgroundJobTracker.updateSchedule(
+                context = appContext,
+                scheduleId = scheduleId,
+                status = "PAUSED_OFFLINE"
+            )
             BackgroundJobTracker.recordEvent(
                 context = appContext,
                 category = "SYNC",
-                title = "Background Sync Will Retry",
-                detail = e.message ?: "Temporary network or server error; auto-retry queued.",
+                title = "Internet / Sync Error (Will Retry)",
+                detail = "Ward $wardLabel: ${e.message ?: "Temporary network or server error; auto-retry queued."}",
                 status = "FAILED"
             )
-            showProgressNotification("Voter Sync Retry Scheduled", e.message ?: "Will retry automatically.", ongoing = false)
+            showProgressNotification("Sync Retry Scheduled", e.message ?: "Will retry automatically.", ongoing = false)
             return@withContext Result.retry()
+        }
+    }
+
+    private fun cloneForReport(src: VotersList, origStatus: String, transmissionMsg: String): VotersList {
+        return VotersList().apply {
+            tempElectorId = src.tempElectorId
+            electorId = src.electorId
+            fName = src.fName
+            lName = src.lName
+            gender = src.gender
+            locationName = src.locationName
+            enrolmentFormNumber = src.enrolmentFormNumber
+            electorProfileImage = src.electorProfileImage
+            status = origStatus
+            errorMessage = transmissionMsg
         }
     }
 

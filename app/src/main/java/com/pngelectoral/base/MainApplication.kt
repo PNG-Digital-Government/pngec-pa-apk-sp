@@ -20,14 +20,7 @@ class MainApplication : MultiDexApplication() {
         // Obtain the Firebase Analytics instance.
         firebaseAnalytics = FirebaseAnalytics.getInstance(this)
 
-        // Initialize WorkManager Periodic Background Sync (every 15 min when CONNECTED)
-        try {
-            SyncV2Worker.enqueuePeriodicSync(this)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        // Real-Time NetInfo Listener: Instantly auto-syncs the millisecond internet connects (zero delay)
+        // Feedback 6: Do not auto-start unscheduled sync on launch; only resume an explicitly scheduled sync if one was interrupted
         registerRealtimeNetworkSyncListener()
     }
 
@@ -42,7 +35,10 @@ class MainApplication : MultiDexApplication() {
                 override fun onAvailable(network: Network) {
                     super.onAvailable(network)
                     try {
-                        SyncV2Worker.enqueueWardSync(applicationContext, wardId = 0, isImmediate = true)
+                        if (com.pngelectoral.datasync.BackgroundJobTracker.hasActiveScheduledSync(applicationContext)) {
+                            val scheduleId = com.pngelectoral.datasync.BackgroundJobTracker.getActiveScheduleId(applicationContext)
+                            SyncV2Worker.enqueueScheduledSync(applicationContext, scheduleId = scheduleId)
+                        }
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }

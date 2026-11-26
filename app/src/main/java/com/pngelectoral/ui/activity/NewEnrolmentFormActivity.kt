@@ -1152,12 +1152,7 @@ class NewEnrolmentFormActivity : BaseActivity(), CoroutineScope {
                 dataBaseInstance.votersListDao().insert(updatedVoterInformation)
             }
 
-            // Real-time Instant Auto-Sync trigger right after save (Zero Delay)
-            try {
-                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(this@NewEnrolmentFormActivity, wardId = 0, isImmediate = true)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            // Feedback 6: Sync is only started when the DPO explicitly schedules it from the Sync screen.
 
             val role = securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "")
             val mkaDistrictVal = loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0

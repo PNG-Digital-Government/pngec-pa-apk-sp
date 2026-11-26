@@ -996,16 +996,8 @@ class RejectedVoterEditDetailsActivity : BaseActivity(), CoroutineScope {
                 else
                     dataBaseInstance.votersListDao().insert(updatedVoterInformation)
             }
-            try {
-                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(
-                    this@RejectedVoterEditDetailsActivity,
-                    wardId = 0,
-                    isImmediate = true
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-            alert("Voter Details updated successfully. Auto-sync started in background.") {
+            // Feedback 6: Sync is only started when the DPO explicitly schedules it from the Sync screen.
+            alert("Voter Details updated successfully. Open Sync when ready to upload.") {
                 okButton {
                     val resultIntent = Intent()
                     resultIntent.putExtra("NEED_REFRESH", false)

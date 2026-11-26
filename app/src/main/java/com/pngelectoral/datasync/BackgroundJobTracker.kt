@@ -8,10 +8,11 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /**
- * Shared tracker for background downloads, background voter/image sync jobs,
- * unread notification badges, and sync summary reports.
+ * Shared tracker for background downloads, scheduled voter/image sync jobs,
+ * unread notification badges, sync schedule ledger, and sync summary reports.
  */
 object BackgroundJobTracker {
 
@@ -19,7 +20,12 @@ object BackgroundJobTracker {
     private const val KEY_HISTORY_JSON = "job_history_json"
     private const val KEY_UNREAD_COUNT = "unread_count"
     private const val KEY_LAST_REPORT_PATH = "last_sync_report_path"
-    private const val MAX_HISTORY = 30
+    private const val KEY_SCHEDULES_JSON = "sync_schedules_json"
+    private const val KEY_ACTIVE_SCHEDULE_ID = "active_schedule_id"
+    private const val KEY_ACTIVE_FILTER_TYPE = "active_filter_type"
+    private const val KEY_NOTIFIED_START_FOR_ID = "notified_start_for_id"
+    private const val MAX_HISTORY = 40
+    private const val MAX_SCHEDULES = 30
 
     data class JobEvent(
         val id: String,
@@ -29,6 +35,17 @@ object BackgroundJobTracker {
         val status: String, // "RUNNING", "SUCCESS", "WARNING", "FAILED"
         val timestamp: String,
         val reportPath: String = ""
+    )
+
+    data class SyncScheduleEntry(
+        val scheduleId: String,
+        val wardLabel: String,
+        val status: String, // "SCHEDULED", "RUNNING", "PAUSED_OFFLINE", "COMPLETED", "FAILED"
+        val dateStarted: String,
+        val dateCompleted: String = "-",
+        val recordsAffected: String = "0 voter(s), 0 file(s)",
+        val fieldTallyReportPath: String = "",
+        val syncReportPath: String = ""
     )
 
     data class DownloadProgress(
@@ -52,13 +69,142 @@ object BackgroundJobTracker {
     private val _unreadCount = MutableLiveData(0)
     val unreadCount: LiveData<Int> = _unreadCount
 
+    private val _schedulesUpdated = MutableLiveData(0L)
+    val schedulesUpdated: LiveData<Long> = _schedulesUpdated
+
+    private fun nowFormatted(): String =
+        SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date())
+
     fun updateDownloadProgress(isRunning: Boolean, percent: Int, message: String) {
         _downloadProgress.postValue(DownloadProgress(isRunning, percent.coerceIn(0, 100), message))
     }
 
     fun updateSyncProgress(isRunning: Boolean, statusText: String) {
-        val now = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date())
-        _syncProgress.postValue(SyncProgress(isRunning, statusText, now))
+        _syncProgress.postValue(SyncProgress(isRunning, statusText, nowFormatted()))
+    }
+
+    @Synchronized
+    fun createSchedule(
+        context: Context,
+        wardLabel: String,
+        filterType: String
+    ): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SCHEDULES_JSON, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+
+        val scheduleId = UUID.randomUUID().toString().replace("-", "").take(12)
+        val entry = JSONObject().apply {
+            put("scheduleId", scheduleId)
+            put("wardLabel", wardLabel)
+            put("status", "SCHEDULED")
+            put("dateStarted", nowFormatted())
+            put("dateCompleted", "-")
+            put("recordsAffected", "Pending...")
+            put("fieldTallyReportPath", "")
+            put("syncReportPath", "")
+        }
+
+        val updated = JSONArray()
+        updated.put(entry)
+        for (i in 0 until minOf(arr.length(), MAX_SCHEDULES - 1)) {
+            updated.put(arr.getJSONObject(i))
+        }
+
+        prefs.edit()
+            .putString(KEY_SCHEDULES_JSON, updated.toString())
+            .putString(KEY_ACTIVE_SCHEDULE_ID, scheduleId)
+            .putString(KEY_ACTIVE_FILTER_TYPE, filterType)
+            .putString(KEY_NOTIFIED_START_FOR_ID, "")
+            .apply()
+
+        _schedulesUpdated.postValue(System.currentTimeMillis())
+        return scheduleId
+    }
+
+    @Synchronized
+    fun updateSchedule(
+        context: Context,
+        scheduleId: String,
+        status: String,
+        dateCompleted: String? = null,
+        recordsAffected: String? = null,
+        fieldTallyReportPath: String? = null,
+        syncReportPath: String? = null,
+        clearActive: Boolean = false
+    ) {
+        if (scheduleId.isBlank()) return
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SCHEDULES_JSON, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+
+        val updated = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("scheduleId") == scheduleId) {
+                obj.put("status", status)
+                if (dateCompleted != null) obj.put("dateCompleted", dateCompleted)
+                if (recordsAffected != null) obj.put("recordsAffected", recordsAffected)
+                if (!fieldTallyReportPath.isNullOrEmpty()) obj.put("fieldTallyReportPath", fieldTallyReportPath)
+                if (!syncReportPath.isNullOrEmpty()) obj.put("syncReportPath", syncReportPath)
+            }
+            updated.put(obj)
+        }
+
+        val editor = prefs.edit().putString(KEY_SCHEDULES_JSON, updated.toString())
+        if (clearActive && prefs.getString(KEY_ACTIVE_SCHEDULE_ID, "") == scheduleId) {
+            editor.putString(KEY_ACTIVE_SCHEDULE_ID, "")
+        }
+        editor.apply()
+        _schedulesUpdated.postValue(System.currentTimeMillis())
+    }
+
+    fun getSchedules(context: Context): List<SyncScheduleEntry> {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SCHEDULES_JSON, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        val list = mutableListOf<SyncScheduleEntry>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            list.add(
+                SyncScheduleEntry(
+                    scheduleId = obj.optString("scheduleId"),
+                    wardLabel = obj.optString("wardLabel"),
+                    status = obj.optString("status"),
+                    dateStarted = obj.optString("dateStarted"),
+                    dateCompleted = obj.optString("dateCompleted", "-"),
+                    recordsAffected = obj.optString("recordsAffected", "0 voter(s), 0 file(s)"),
+                    fieldTallyReportPath = obj.optString("fieldTallyReportPath", ""),
+                    syncReportPath = obj.optString("syncReportPath", "")
+                )
+            )
+        }
+        return list
+    }
+
+    fun hasActiveScheduledSync(context: Context): Boolean {
+        return getActiveScheduleId(context).isNotBlank()
+    }
+
+    fun getActiveScheduleId(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_ACTIVE_SCHEDULE_ID, "") ?: ""
+    }
+
+    fun getActiveFilterType(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_ACTIVE_FILTER_TYPE, ApiConstants.PNGEC_GEO_STRUCTURE)
+            ?: ApiConstants.PNGEC_GEO_STRUCTURE
+    }
+
+    @Synchronized
+    fun claimStartNotificationForSchedule(context: Context, scheduleId: String): Boolean {
+        if (scheduleId.isBlank()) return false
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val already = prefs.getString(KEY_NOTIFIED_START_FOR_ID, "") ?: ""
+        if (already == scheduleId) return false
+        prefs.edit().putString(KEY_NOTIFIED_START_FOR_ID, scheduleId).apply()
+        return true
     }
 
     @Synchronized
@@ -74,14 +220,13 @@ object BackgroundJobTracker {
         val raw = prefs.getString(KEY_HISTORY_JSON, "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
 
-        val now = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date())
         val item = JSONObject().apply {
             put("id", System.currentTimeMillis().toString())
             put("category", category)
             put("title", title)
             put("detail", detail)
             put("status", status)
-            put("timestamp", now)
+            put("timestamp", nowFormatted())
             put("reportPath", reportPath)
         }
 

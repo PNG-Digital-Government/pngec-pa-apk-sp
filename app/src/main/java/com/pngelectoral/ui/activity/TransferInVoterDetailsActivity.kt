@@ -1323,15 +1323,7 @@ class TransferInVoterDetailsActivity : BaseActivity(), CoroutineScope {
             withContext(Dispatchers.IO) {
                 saveTransferredInVoterInformationToDB(updatedVoterInformation)
             }
-            try {
-                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(
-                    this@TransferInVoterDetailsActivity,
-                    wardId = 0,
-                    isImmediate = true
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            // Feedback 6: Sync is only started when the DPO explicitly schedules it from the Sync screen.
             showTransferredInSuccessMessage()
         }
     }
