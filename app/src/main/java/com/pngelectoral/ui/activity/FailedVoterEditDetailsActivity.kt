@@ -1174,6 +1174,11 @@ class FailedVoterEditDetailsActivity : BaseActivity(), CoroutineScope {
     }
 
     private fun updatedVoterInformationDB(updatedVoterInformation: VotersList) {
+        if (updatedVoterInformation.uploadId.isNullOrEmpty()) {
+            updatedVoterInformation.uploadId = java.util.UUID.randomUUID().toString().replace("-", "")
+        }
+        updatedVoterInformation.isSyncToServer = 0
+        updatedVoterInformation.isDataUploaded = 0
         launch(Dispatchers.Main) {
             withContext(Dispatchers.IO) {
                 if (updatedVoterInformation.status.equals(getString(R.string.transferred_in))) {
@@ -1182,7 +1187,16 @@ class FailedVoterEditDetailsActivity : BaseActivity(), CoroutineScope {
                     dataBaseInstance.votersListDao().update(updatedVoterInformation)
                 }
             }
-            alert("Voter Details updated successfully") {
+            try {
+                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(
+                    this@FailedVoterEditDetailsActivity,
+                    wardId = 0,
+                    isImmediate = true
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            alert("Voter Details updated successfully. Auto-sync started in background.") {
                 okButton {
                     val resultIntent = Intent()
                     resultIntent.putExtra("NEED_REFRESH", true)

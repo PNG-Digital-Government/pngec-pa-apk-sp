@@ -61,6 +61,8 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import org.jetbrains.anko.alert
 import org.jetbrains.anko.okButton
+import com.pngelectoral.datasync.BackgroundJobTracker
+import com.pngelectoral.datasync.DailySyncReportHelper
 import com.pngelectoral.datasync.SyncV2Manager
 import com.pngelectoral.datasync.SyncV2Worker
 import com.pngelectoral.utility.sharedPreference.SecuredSharedPreferenceWrapper
@@ -111,6 +113,8 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
     private lateinit var job: Job
     private lateinit var storagePermissionResultLauncher: ActivityResultLauncher<Intent?>
     private var syncSummaryReportFilesPath = "PNG_Sync_Summary_Report"
+    private var lastGeneratedReportPath = ""
+    private var lastSyncEventRecorded = false
 
     private var mkaLocationArray =
         java.util.ArrayList<MKAGeoListModel.GeoListData.LlG.Ward.Location>()
@@ -1144,7 +1148,72 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
             return
         }
 
+        if (selectedVotersList.isEmpty()) {
+            binding?.cardSync?.isEnabled = true
+            showAlertMessage("Please select at least one voter record to sync.")
+            return
+        }
+
+        val options = arrayOf(
+            "Sync Now (Live Progress & PDF Report)",
+            "Sync in Background (Continue Using App)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Start Synchronization (${selectedVotersList.size} records)")
+            .setItems(options) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> executeForegroundSyncWithReport()
+                    1 -> enqueueBackgroundSyncWithTracking()
+                }
+            }
+            .setOnCancelListener {
+                binding?.cardSync?.isEnabled = true
+            }
+            .setNegativeButton("Cancel") { d, _ ->
+                d.dismiss()
+                binding?.cardSync?.isEnabled = true
+            }
+            .show()
+    }
+
+    private fun enqueueBackgroundSyncWithTracking() {
+        launch(Dispatchers.Main) {
+            val count = selectedVotersList.size
+            val withImagesCount = selectedVotersList.count {
+                !it.electorProfileImage.isNullOrEmpty() || !it.electorFormImage.isNullOrEmpty()
+            }
+            BackgroundJobTracker.updateSyncProgress(
+                true,
+                "Background sync queued ($count records, $withImagesCount with photos)..."
+            )
+            BackgroundJobTracker.recordEvent(
+                context = this@VotersSyncWithDataAndImageActivity,
+                category = "SYNC",
+                title = "Background Sync Started ($wardName)",
+                detail = "Queued $count voter record(s) and $withImagesCount photo set(s). Notification Bell will update on completion.",
+                status = "RUNNING"
+            )
+            SyncV2Worker.enqueueWardSync(
+                this@VotersSyncWithDataAndImageActivity,
+                wardId = wardId,
+                isImmediate = true
+            )
+            binding?.cardSync?.isEnabled = true
+            isSyncDone = true
+            alert("Synchronization started in the background for $count record(s).\n\nYou can continue working or monitor progress & view the report from the Notification Bell on the Home screen.") {
+                okButton {
+                    finish()
+                }
+            }.show().setCancelable(false)
+        }
+    }
+
+    private fun executeForegroundSyncWithReport() {
         showDownloadProgressDialog()
+        syncedVotersList.clear()
+        rejectedVotersList.clear()
+        lastSyncEventRecorded = false
 
         launch(Dispatchers.Main) {
             val pref = SecuredSharedPreferenceWrapper(this@VotersSyncWithDataAndImageActivity, "png_electoral")
@@ -1155,15 +1224,26 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
             val batchSize = 50
             val chunks = selectedVotersList.chunked(batchSize)
             var totalDataSuccess = 0
+            var totalDataFailed = 0
             var totalImageSuccess = 0
+            var totalImageFailed = 0
+
+            BackgroundJobTracker.updateSyncProgress(true, "Syncing ${selectedVotersList.size} voter records...")
 
             withContext(Dispatchers.IO) {
+                // Snapshot original status for accurate PDF Sync Summary grouping
+                val originalStatusByTempKey = HashMap<VotersList, String>()
+                for (v in selectedVotersList) {
+                    originalStatusByTempKey[v] = v.status ?: ""
+                }
+
                 // STEP 1: Fast batch demographic data sync
                 for ((index, batch) in chunks.withIndex()) {
                     withContext(Dispatchers.Main) {
                         val progressPercent = if (chunks.isNotEmpty()) ((index.toDouble() / chunks.size.toDouble()) * 50).toInt() else 50
-                        uploadSyncProgress(progressPercent, chunks.size)
+                        uploadSyncProgress(progressPercent, index * batchSize)
                     }
+                    BackgroundJobTracker.updateSyncProgress(true, "Syncing batch ${index + 1} of ${chunks.size}...")
 
                     val res = SyncV2Manager.syncBatchAsync(
                         context = this@VotersSyncWithDataAndImageActivity,
@@ -1173,11 +1253,53 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
                         deviceId = deviceId
                     )
 
-                    if (res.status) {
-                        for (item in res.results) {
-                            if (item.isSuccess || item.status == "ALREADY_PROCESSED" || item.status == "SUCCESS" || item.status == "QUEUED") {
-                                totalDataSuccess++
-                            }
+                    val voterNames = selectedVotersList.mapNotNull {
+                        val n = listOf(it.fName ?: "", it.lName ?: "").filter { p -> p.isNotBlank() }.joinToString(" ").trim()
+                        n.ifEmpty { null }
+                    }
+                    val namesLabel = if (voterNames.size <= 3) {
+                        voterNames.joinToString(", ")
+                    } else {
+                        voterNames.take(3).joinToString(", ") + " +${voterNames.size - 3} more"
+                    }
+
+                    val resMap = res.results.associateBy { it.uploadId }
+                    for (voter in batch) {
+                        val item = resMap[voter.uploadId]
+                        val origStatus = originalStatusByTempKey[voter] ?: voter.status
+                        voter.status = origStatus
+                        val fullName = listOf(voter.fName ?: "", voter.lName ?: "").filter { it.isNotBlank() }.joinToString(" ").trim()
+                        val displayName = fullName.ifEmpty { "Elector #${voter.electorId}" }
+                        val hasPhotos = !voter.electorProfileImage.isNullOrEmpty() || !voter.electorFormImage.isNullOrEmpty()
+
+                        if (res.status && item != null && (item.isSuccess || item.status == "ALREADY_PROCESSED" || item.status == "SUCCESS" || item.status == "QUEUED")) {
+                            totalDataSuccess++
+                            syncedVotersList.add(voter)
+                            DailySyncReportHelper.recordVoterSync(
+                                context = this@VotersSyncWithDataAndImageActivity,
+                                electorId = voter.electorId,
+                                voterName = displayName,
+                                actionStatus = origStatus ?: "UPDATED",
+                                wardName = voter.wardName ?: wardName,
+                                locationName = voter.locationName ?: locationName,
+                                dataSynced = true,
+                                photoSummary = if (hasPhotos) "Pending" else "None"
+                            )
+                        } else {
+                            totalDataFailed++
+                            voter.errorMessage = item?.errorMessage ?: res.message ?: "Sync failed"
+                            rejectedVotersList.add(voter)
+                            DailySyncReportHelper.recordVoterSync(
+                                context = this@VotersSyncWithDataAndImageActivity,
+                                electorId = voter.electorId,
+                                voterName = displayName,
+                                actionStatus = origStatus ?: "UPDATED",
+                                wardName = voter.wardName ?: wardName,
+                                locationName = voter.locationName ?: locationName,
+                                dataSynced = false,
+                                photoSummary = if (hasPhotos) "Not Uploaded" else "None",
+                                errorMessage = voter.errorMessage ?: "Failed"
+                            )
                         }
                     }
                 }
@@ -1189,8 +1311,13 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
                 for ((idx, voter) in votersWithImages.withIndex()) {
                     withContext(Dispatchers.Main) {
                         val progressPercent = 50 + if (votersWithImages.isNotEmpty()) ((idx.toDouble() / votersWithImages.size.toDouble()) * 50).toInt() else 50
-                        uploadSyncProgress(progressPercent, votersWithImages.size)
+                        uploadSyncProgress(progressPercent, idx + 1)
                     }
+                    BackgroundJobTracker.updateSyncProgress(true, "Uploading photos (${idx + 1}/${votersWithImages.size})...")
+
+                    var voterImagesOk = true
+                    var uploadedForVoter = 0
+                    var failedForVoter = 0
 
                     if (!voter.electorProfileImage.isNullOrEmpty()) {
                         val imgRes = SyncV2Manager.uploadVoterImageAsync(
@@ -1200,7 +1327,14 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
                             imageType = "profile",
                             imagePath = voter.electorProfileImage
                         )
-                        if (imgRes.status == true) totalImageSuccess++
+                        if (imgRes.status == true) {
+                            totalImageSuccess++
+                            uploadedForVoter++
+                        } else {
+                            voterImagesOk = false
+                            totalImageFailed++
+                            failedForVoter++
+                        }
                     }
 
                     if (!voter.electorFormImage.isNullOrEmpty()) {
@@ -1211,28 +1345,86 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
                             imageType = "form",
                             imagePath = voter.electorFormImage
                         )
-                        if (imgRes.status == true) totalImageSuccess++
+                        if (imgRes.status == true) {
+                            totalImageSuccess++
+                            uploadedForVoter++
+                        } else {
+                            voterImagesOk = false
+                            totalImageFailed++
+                            failedForVoter++
+                        }
                     }
 
-                    voter.isImageUploaded = 1
-                    dataBaseInstance.votersListDao().update(voter)
+                    if (voterImagesOk) {
+                        voter.isImageUploaded = 1
+                        dataBaseInstance.votersListDao().update(voter)
+                        dataBaseInstance.votersListDao().markImageAsUploaded(voter.electorId, voter.uploadId ?: "")
+                    } else {
+                        voter.isImageUploaded = 0
+                        dataBaseInstance.votersListDao().update(voter)
+                    }
+
+                    val fullName = listOf(voter.fName ?: "", voter.lName ?: "").filter { it.isNotBlank() }.joinToString(" ").trim()
+                    val displayName = fullName.ifEmpty { "Elector #${voter.electorId}" }
+                    val photoLabel = when {
+                        failedForVoter == 0 && uploadedForVoter > 0 -> "Uploaded ($uploadedForVoter)"
+                        uploadedForVoter > 0 && failedForVoter > 0 -> "Partial ($uploadedForVoter OK, $failedForVoter Failed)"
+                        else -> "Failed ($failedForVoter)"
+                    }
+                    DailySyncReportHelper.recordVoterSync(
+                        context = this@VotersSyncWithDataAndImageActivity,
+                        electorId = voter.electorId,
+                        voterName = displayName,
+                        actionStatus = voter.status ?: "UPDATED",
+                        wardName = voter.wardName ?: wardName,
+                        locationName = voter.locationName ?: locationName,
+                        dataSynced = voter.isDataUploaded == 1 || voter.isSyncToServer == 1,
+                        photoSummary = photoLabel
+                    )
                 }
             }
 
-            // Enqueue background WorkManager sync worker for guaranteed retry & resilience
-            SyncV2Worker.enqueueWardSync(this@VotersSyncWithDataAndImageActivity, wardId = wardId, isImmediate = true)
+            if (totalDataFailed > 0 || totalImageFailed > 0) {
+                SyncV2Worker.enqueueWardSync(this@VotersSyncWithDataAndImageActivity, wardId = wardId, isImmediate = false)
+            }
 
-            hideSyncProgress()
+            val dailyReportPath = withContext(Dispatchers.IO) {
+                DailySyncReportHelper.generateConsolidatedDailyPdf(this@VotersSyncWithDataAndImageActivity)
+            }
+
             binding?.cardSync?.isEnabled = true
-            isSyncDone = true
 
-            val msg = "Synchronized $totalDataSuccess elector records and $totalImageSuccess image(s) via Phase 1 Decoupled Sync. Any pending items queued in background."
+            val voterNamesAll = selectedVotersList.mapNotNull {
+                val n = listOf(it.fName ?: "", it.lName ?: "").filter { p -> p.isNotBlank() }.joinToString(" ").trim()
+                n.ifEmpty { null }
+            }
+            val namesPreview = if (voterNamesAll.size <= 3) {
+                voterNamesAll.joinToString(", ")
+            } else {
+                voterNamesAll.take(3).joinToString(", ") + " +${voterNamesAll.size - 3} more"
+            }
 
-            alert(msg) {
-                okButton {
-                    finish()
-                }
-            }.show().setCancelable(false)
+            val summaryMsg = if (totalDataFailed == 0 && totalImageFailed == 0) {
+                "Synchronized $totalDataSuccess voter record(s) and $totalImageSuccess image(s) successfully."
+            } else {
+                "Synced $totalDataSuccess record(s) and $totalImageSuccess image(s). Pending retry queued for $totalDataFailed record(s) and $totalImageFailed image(s)."
+            }
+
+            val areaLabel = wardName.ifEmpty { districtName }.ifEmpty { "Working Roll" }
+            val clearDetail = "Voters: $namesPreview\n$summaryMsg Added to Today's Full Sync Report."
+
+            BackgroundJobTracker.updateSyncProgress(false, clearDetail)
+            BackgroundJobTracker.recordEvent(
+                context = this@VotersSyncWithDataAndImageActivity,
+                category = "SYNC",
+                title = if (totalDataFailed == 0 && totalImageFailed == 0) "Manual Sync Complete ($areaLabel)" else "Manual Sync Partial ($areaLabel)",
+                detail = clearDetail,
+                status = if (totalDataFailed == 0 && totalImageFailed == 0) "SUCCESS" else "WARNING",
+                reportPath = dailyReportPath
+            )
+            lastSyncEventRecorded = true
+
+            showSyncSuccessMessage(summaryMsg)
         }
     }
 
@@ -4212,14 +4404,6 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
 
     private fun writeSyncSummarySheet() {
 
-        val filePath =
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-                .toString() + "/" + syncSummaryReportFilesPath + "/"
-
-        val reportsDirectory = File(filePath)
-        if (!reportsDirectory.exists())
-            reportsDirectory.mkdirs()
-
         val regex = Regex("[^A-Za-z0-9]")
         val currentWardName = wardName?.let { regex.replace(it, "") }
         var currentLocationName = ""
@@ -4232,8 +4416,25 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
             currentWardName + "_" + currentLocationName + "_" + System.currentTimeMillis()
                 .toString() + ".pdf"
 
-        val outputFile = File(filePath, fileName)
-        outputFile.createNewFile()
+        val outputFile = try {
+            val publicPath =
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+                    .toString() + "/" + syncSummaryReportFilesPath + "/"
+            val reportsDirectory = File(publicPath)
+            if (!reportsDirectory.exists())
+                reportsDirectory.mkdirs()
+            val target = File(publicPath, fileName)
+            target.createNewFile()
+            target
+        } catch (_: Exception) {
+            val appDocsDir = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), syncSummaryReportFilesPath)
+            if (!appDocsDir.exists())
+                appDocsDir.mkdirs()
+            val fallback = File(appDocsDir, fileName)
+            fallback.createNewFile()
+            fallback
+        }
+        lastGeneratedReportPath = outputFile.absolutePath
 
         val pdfDocument = PdfDocument(PdfWriter(outputFile))
         pdfDocument.defaultPageSize = PageSize.A4
@@ -4990,6 +5191,9 @@ class VotersSyncWithDataAndImageActivity : BaseActivity(), CoroutineScope {
     }
 
     private fun showSyncSummarySheetSuccessMessage() {
+        if (lastGeneratedReportPath.isNotEmpty()) {
+            BackgroundJobTracker.updateLastReportPath(this, lastGeneratedReportPath)
+        }
         Handler(mainLooper).postDelayed({
             CommonMethods.hideProgress()
             alert("Sync summary sheet Report has been generated successfully and placed in the documents folder") {

@@ -5,9 +5,18 @@ import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.view.LayoutInflater
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.databinding.DataBindingUtil
 import androidx.lifecycle.ViewModelProvider
 import com.google.gson.JsonObject
@@ -19,18 +28,23 @@ import com.pngelectoral.data.db.DatabaseClient
 import com.pngelectoral.databinding.ActivityHomeBinding
 import com.pngelectoral.databinding.DialogSyncSettingsPasswordBinding
 import com.pngelectoral.databinding.ItemHomeBinding
+import com.pngelectoral.datasync.BackgroundJobTracker
+import com.pngelectoral.datasync.DailySyncReportHelper
 import com.pngelectoral.datasync.DownloadNewVotersSyncService
+import com.pngelectoral.datasync.SyncV2Worker
 import com.pngelectoral.ui.adapter.GenericAdapter
 import com.pngelectoral.ui.model.DPOUserData
 import com.pngelectoral.ui.model.LocationList
 import com.pngelectoral.ui.model.VotersList
 import com.pngelectoral.ui.viewModel.HomeViewModel
 import com.pngelectoral.utility.CommonMethods
+import com.pngelectoral.utility.NetworkStatusMonitor
 import kotlinx.coroutines.*
 import okhttp3.internal.wait
 import org.jetbrains.anko.alert
 import org.jetbrains.anko.cancelButton
 import org.jetbrains.anko.okButton
+import java.io.File
 import java.util.*
 import kotlin.coroutines.CoroutineContext
 
@@ -44,6 +58,8 @@ class HomeActivity : BaseActivity(), CoroutineScope {
     private var homePageMenu = mutableListOf<String>()
     private var homeMenuAdapter: GenericAdapter<String, ItemHomeBinding>? = null
     var provinceName = ""
+    private var baseFooterText = ""
+    private var lastOnlineState: Boolean? = null
 
     override val coroutineContext: CoroutineContext
         get() = Dispatchers.Main + job
@@ -71,8 +87,17 @@ class HomeActivity : BaseActivity(), CoroutineScope {
         provinceName = securedSharedPreferenceWrapper.getString(ApiConstants.DPO_GEO_PROVINCE, "")
 
         setHeaderAndFooterData()
+        setupHeaderStatusAndNotifications()
         setHomePageAdapter()
         addObservers()
+        NetworkStatusMonitor.start(this)
+        BackgroundJobTracker.refreshUnreadCount(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        BackgroundJobTracker.refreshUnreadCount(this)
+        updateNetworkUI(NetworkStatusMonitor.checkCurrentlyOnline(this))
     }
 
     override fun onDestroy() {
@@ -128,7 +153,8 @@ class HomeActivity : BaseActivity(), CoroutineScope {
             val wardNameDisplay = "$districtName/$llgName/$wardName"
             "Version: $version | Ward: $wardNameDisplay | DPO: $dpoName | ENV: $environment"
         }
-        binding?.tvBottomData?.text = tvBottomDataTitle
+        baseFooterText = tvBottomDataTitle
+        updateNetworkUI(NetworkStatusMonitor.checkCurrentlyOnline(this))
 
 //        launch(Dispatchers.Main) {
 //            val result: List<VotersList>? = withContext(Dispatchers.IO) {
@@ -789,7 +815,343 @@ class HomeActivity : BaseActivity(), CoroutineScope {
             }
         }
 
+        NetworkStatusMonitor.isOnline.observe(this) { online ->
+            val previous = lastOnlineState
+            lastOnlineState = online
+            updateNetworkUI(online)
+            if (previous != null && previous != online) {
+                val msg = if (online) {
+                    "Connection restored: Online"
+                } else {
+                    "Connection lost: Working Offline"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
 
+        BackgroundJobTracker.unreadCount.observe(this) { count ->
+            if (count > 0) {
+                binding?.tvNotificationBadge?.visibility = View.VISIBLE
+                binding?.tvNotificationBadge?.text = if (count > 99) "99+" else count.toString()
+            } else {
+                binding?.tvNotificationBadge?.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun setupHeaderStatusAndNotifications() {
+        binding?.rlNotificationBell?.setOnClickListener {
+            showBackgroundJobsAndReportsDialog()
+        }
+        binding?.tvNetworkStatus?.setOnClickListener {
+            val online = NetworkStatusMonitor.checkCurrentlyOnline(this)
+            val msg = if (online) {
+                "Device is ONLINE. Data and photos can sync to the server."
+            } else {
+                "Device is OFFLINE. Offline enrolment & national roll lookup continue working."
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateNetworkUI(online: Boolean) {
+        if (online) {
+            binding?.tvNetworkStatus?.text = "ONLINE"
+            binding?.tvNetworkStatus?.setBackgroundColor(android.graphics.Color.parseColor("#2E7D32"))
+        } else {
+            binding?.tvNetworkStatus?.text = "OFFLINE"
+            binding?.tvNetworkStatus?.setBackgroundColor(android.graphics.Color.parseColor("#C62828"))
+        }
+        if (baseFooterText.isNotEmpty()) {
+            val stateLabel = if (online) "ONLINE" else "OFFLINE"
+            binding?.tvBottomData?.text = "$baseFooterText | $stateLabel"
+        }
+    }
+
+    private fun showBackgroundJobsAndReportsDialog() {
+        BackgroundJobTracker.markAllRead(this)
+        launch(Dispatchers.Main) {
+            val stats = withContext(Dispatchers.IO) {
+                val dao = dataBaseInstance.votersListDao()
+                val pendingData = dao.updatedDataOnlyVotersList?.size ?: 0
+                val pendingImages = dao.updatedImageOnlyVotersList?.size ?: 0
+                val todayEntries = DailySyncReportHelper.getTodayEntries(this@HomeActivity)
+                Triple(pendingData, pendingImages, todayEntries.size)
+            }
+            val pendingData = stats.first
+            val pendingImages = stats.second
+            val syncedTodayCount = stats.third
+            val downloadState = BackgroundJobTracker.downloadProgress.value
+            val syncState = BackgroundJobTracker.syncProgress.value
+            val events = BackgroundJobTracker.getEvents(this@HomeActivity)
+            val lastReportPath = BackgroundJobTracker.getLastSyncReportPath(this@HomeActivity)
+            val online = NetworkStatusMonitor.checkCurrentlyOnline(this@HomeActivity)
+
+            val dp = resources.displayMetrics.density
+            fun toPx(v: Int): Int = (v * dp).toInt()
+
+            val container = LinearLayout(this@HomeActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(toPx(16), toPx(12), toPx(16), toPx(8))
+            }
+
+            val summaryBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#F1F5F9"))
+                cornerRadius = 10f * dp
+                setStroke(1, Color.parseColor("#CBD5E1"))
+            }
+            val summaryBox = LinearLayout(this@HomeActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = summaryBg
+                setPadding(toPx(12), toPx(10), toPx(12), toPx(10))
+            }
+            summaryBox.addView(TextView(this@HomeActivity).apply {
+                text = if (online) "Connection: ONLINE (Auto-sync ready)" else "Connection: OFFLINE (Saved locally)"
+                setTextColor(if (online) Color.parseColor("#1B5E20") else Color.parseColor("#B71C1C"))
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            summaryBox.addView(TextView(this@HomeActivity).apply {
+                text = "Waiting to Upload: $pendingData voter record(s), $pendingImages photo(s)"
+                setTextColor(Color.parseColor("#1E293B"))
+                textSize = 12.5f
+                setPadding(0, toPx(4), 0, 0)
+            })
+            summaryBox.addView(TextView(this@HomeActivity).apply {
+                text = "Synced Today: $syncedTodayCount voter(s) recorded in Daily Report"
+                setTextColor(Color.parseColor("#334155"))
+                textSize = 12f
+                setPadding(0, toPx(2), 0, 0)
+            })
+            if (downloadState != null && downloadState.isRunning) {
+                summaryBox.addView(TextView(this@HomeActivity).apply {
+                    text = "Active Download: ${downloadState.progressPercent}% - ${downloadState.message}"
+                    setTextColor(Color.parseColor("#0D47A1"))
+                    textSize = 12f
+                    setPadding(0, toPx(4), 0, 0)
+                })
+            }
+            if (syncState != null && syncState.isRunning) {
+                summaryBox.addView(TextView(this@HomeActivity).apply {
+                    text = "Active Sync: ${syncState.statusText}"
+                    setTextColor(Color.parseColor("#0D47A1"))
+                    textSize = 12f
+                    setPadding(0, toPx(4), 0, 0)
+                })
+            }
+            container.addView(summaryBox)
+
+            val historyListContainer = LinearLayout(this@HomeActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, toPx(10), 0, toPx(6))
+            }
+
+            fun renderEvents(currentEvents: List<BackgroundJobTracker.JobEvent>) {
+                historyListContainer.removeAllViews()
+                historyListContainer.addView(TextView(this@HomeActivity).apply {
+                    text = "Recent Updates"
+                    setTextColor(Color.parseColor("#0F172A"))
+                    textSize = 13f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(0, 0, 0, toPx(6))
+                })
+
+                if (currentEvents.isEmpty()) {
+                    historyListContainer.addView(TextView(this@HomeActivity).apply {
+                        text = "No new notifications."
+                        setTextColor(Color.parseColor("#64748B"))
+                        textSize = 12.5f
+                        setPadding(0, toPx(4), 0, toPx(4))
+                    })
+                    return
+                }
+
+                for (ev in currentEvents.take(8)) {
+                    val accentColor = when (ev.status) {
+                        "SUCCESS" -> "#1B5E20"
+                        "WARNING" -> "#E65100"
+                        "FAILED" -> "#B71C1C"
+                        else -> "#0D47A1"
+                    }
+                    val cardBg = GradientDrawable().apply {
+                        setColor(Color.WHITE)
+                        cornerRadius = 8f * dp
+                        setStroke(1, Color.parseColor("#E2E8F0"))
+                    }
+                    val card = LinearLayout(this@HomeActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = cardBg
+                        setPadding(toPx(10), toPx(8), toPx(10), toPx(8))
+                        val lp = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        lp.bottomMargin = toPx(6)
+                        layoutParams = lp
+                    }
+
+                    val titlePrefix = when (ev.status) {
+                        "SUCCESS" -> "Done"
+                        "WARNING" -> "Pending"
+                        "FAILED" -> "Failed"
+                        else -> "Running"
+                    }
+                    card.addView(TextView(this@HomeActivity).apply {
+                        text = "$titlePrefix • ${ev.title}"
+                        setTextColor(Color.parseColor(accentColor))
+                        textSize = 12.5f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    })
+                    card.addView(TextView(this@HomeActivity).apply {
+                        text = ev.timestamp
+                        setTextColor(Color.parseColor("#64748B"))
+                        textSize = 10.5f
+                        setPadding(0, toPx(1), 0, toPx(3))
+                    })
+                    card.addView(TextView(this@HomeActivity).apply {
+                        text = ev.detail
+                        setTextColor(Color.parseColor("#334155"))
+                        textSize = 12f
+                    })
+                    historyListContainer.addView(card)
+                }
+            }
+
+            renderEvents(events)
+            container.addView(historyListContainer)
+
+            val scrollView = ScrollView(this@HomeActivity).apply {
+                addView(container)
+            }
+
+            val rootWrapper = LinearLayout(this@HomeActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(
+                    scrollView,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f
+                    )
+                )
+            }
+
+            val actionsRow = LinearLayout(this@HomeActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(toPx(16), toPx(4), toPx(16), toPx(6))
+            }
+
+            val dialog = AlertDialog.Builder(this@HomeActivity)
+                .setTitle("Sync Status & Daily Report")
+                .setView(rootWrapper)
+                .setNegativeButton("Close") { d, _ -> d.dismiss() }
+                .create()
+
+            if (syncedTodayCount > 0 || (lastReportPath.isNotEmpty() && File(lastReportPath).exists())) {
+                val reportBtn = Button(this@HomeActivity).apply {
+                    text = if (syncedTodayCount > 0) "Today's Report ($syncedTodayCount)" else "Open Last Report"
+                    textSize = 11.5f
+                    isAllCaps = false
+                    setOnClickListener {
+                        dialog.dismiss()
+                        if (syncedTodayCount > 0) {
+                            launch(Dispatchers.Main) {
+                                val pdfPath = withContext(Dispatchers.IO) {
+                                    DailySyncReportHelper.generateConsolidatedDailyPdf(this@HomeActivity)
+                                }
+                                if (pdfPath.isNotEmpty()) {
+                                    openSyncReportFile(pdfPath)
+                                } else if (lastReportPath.isNotEmpty()) {
+                                    openSyncReportFile(lastReportPath)
+                                } else {
+                                    Toast.makeText(this@HomeActivity, "No sync report available yet today.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            openSyncReportFile(lastReportPath)
+                        }
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = toPx(4)
+                    }
+                }
+                actionsRow.addView(reportBtn)
+            }
+
+            if (pendingData > 0 || pendingImages > 0) {
+                val syncNowBtn = Button(this@HomeActivity).apply {
+                    text = "Sync Pending"
+                    textSize = 11.5f
+                    isAllCaps = false
+                    setOnClickListener {
+                        dialog.dismiss()
+                        if (NetworkStatusMonitor.checkCurrentlyOnline(this@HomeActivity)) {
+                            SyncV2Worker.enqueueWardSync(this@HomeActivity, wardId = 0, isImmediate = true)
+                            Toast.makeText(
+                                this@HomeActivity,
+                                "Background sync started for $pendingData record(s) and $pendingImages photo(s).",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                this@HomeActivity,
+                                "Device is Offline. Sync queued and will run automatically once online.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            SyncV2Worker.enqueueWardSync(this@HomeActivity, wardId = 0, isImmediate = false)
+                        }
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = toPx(4)
+                    }
+                }
+                actionsRow.addView(syncNowBtn)
+            }
+
+            if (events.isNotEmpty()) {
+                val clearBtn = Button(this@HomeActivity).apply {
+                    text = "Clear Log"
+                    textSize = 11.5f
+                    isAllCaps = false
+                    setOnClickListener {
+                        BackgroundJobTracker.clearEvents(this@HomeActivity)
+                        renderEvents(emptyList())
+                        visibility = View.GONE
+                        Toast.makeText(this@HomeActivity, "Notification list cleared.", Toast.LENGTH_SHORT).show()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                actionsRow.addView(clearBtn)
+            }
+
+            if (actionsRow.childCount > 0) {
+                rootWrapper.addView(actionsRow)
+            }
+
+            dialog.show()
+        }
+    }
+
+    private fun openSyncReportFile(path: String) {
+        try {
+            val file = File(path)
+            if (!file.exists()) {
+                Toast.makeText(this, "Sync report file not found.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${BuildConfig.APPLICATION_ID}.fileProvider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Open Sync Summary Report"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "No PDF viewer installed. Report saved at: $path", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun stopAnyRunningService() {

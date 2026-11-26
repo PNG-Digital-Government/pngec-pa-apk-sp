@@ -1323,6 +1323,15 @@ class TransferInVoterDetailsActivity : BaseActivity(), CoroutineScope {
             withContext(Dispatchers.IO) {
                 saveTransferredInVoterInformationToDB(updatedVoterInformation)
             }
+            try {
+                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(
+                    this@TransferInVoterDetailsActivity,
+                    wardId = 0,
+                    isImmediate = true
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
             showTransferredInSuccessMessage()
         }
     }

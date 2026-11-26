@@ -91,19 +91,41 @@ object SyncV2Manager {
         imageType: String, // "profile" or "form"
         imagePath: String
     ): Response<String> = withContext(Dispatchers.IO) {
-        val file = File(imagePath)
-        if (!file.exists()) {
+        var tempCopy: File? = null
+        val file: File? = try {
+            when {
+                imagePath.startsWith("content://", ignoreCase = true) -> {
+                    val uri = android.net.Uri.parse(imagePath)
+                    val tmp = File.createTempFile("sync_${imageType}_${electorId}_", ".jpg", context.cacheDir)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    tempCopy = tmp
+                    tmp
+                }
+                imagePath.startsWith("file://", ignoreCase = true) -> {
+                    File(android.net.Uri.parse(imagePath).path ?: imagePath)
+                }
+                else -> File(imagePath)
+            }
+        } catch (e: Exception) {
+            null
+        }
+
+        if (file == null || !file.exists() || file.length() == 0L) {
+            tempCopy?.delete()
             return@withContext Response<String>().apply {
                 status = false
-                message = "File does not exist: $imagePath"
+                message = "Image file missing or empty: $imagePath"
             }
         }
 
+        val effectiveUploadId = if (uploadId.isNotBlank()) uploadId else UUID.randomUUID().toString().replace("-", "")
         val requestFile = file.asRequestBody("multipart/form-data".toMediaTypeOrNull())
         val filePart = MultipartBody.Part.createFormData("file", file.name, requestFile)
         val imageTypePart = MultipartBody.Part.createFormData("imageType", imageType)
         val electorIdPart = MultipartBody.Part.createFormData("electorId", electorId.toString())
-        val uploadIdPart = MultipartBody.Part.createFormData("uploadId", uploadId)
+        val uploadIdPart = MultipartBody.Part.createFormData("uploadId", effectiveUploadId)
 
         try {
             val call = ApiClient.getRetrofitInterface()?.callSyncV2UploadImageAPI(
@@ -113,14 +135,32 @@ object SyncV2Manager {
                 uploadId = uploadIdPart
             )
             val retrofitRes = call?.execute()
-            return@withContext retrofitRes?.body() ?: Response<String>().apply {
+            val body = retrofitRes?.body()
+            if (body != null) {
+                return@withContext body
+            }
+            val errMsg = try {
+                retrofitRes?.errorBody()?.string()?.take(250)
+            } catch (_: Exception) {
+                null
+            }
+            return@withContext Response<String>().apply {
                 status = false
-                message = "Empty response from image upload endpoint"
+                message = if (!errMsg.isNullOrBlank()) {
+                    "HTTP ${retrofitRes?.code()}: $errMsg"
+                } else {
+                    "HTTP ${retrofitRes?.code() ?: 0}: Empty response from image upload endpoint"
+                }
             }
         } catch (e: Exception) {
             return@withContext Response<String>().apply {
                 status = false
                 message = "Upload failed: ${e.message}"
+            }
+        } finally {
+            try {
+                tempCopy?.delete()
+            } catch (_: Exception) {
             }
         }
     }

@@ -20,19 +20,81 @@
             android:id="@+id/rlHeader"
             android:layout_width="match_parent"
             android:layout_height="@dimen/_45ssp"
-            android:background="@color/colorPrimary">
-
+            android:background="@color/colorPrimary"
+            android:paddingStart="@dimen/_10ssp"
+            android:paddingEnd="@dimen/_10ssp">
 
             <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/tvTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
+                android:layout_toStartOf="@+id/llHeaderRight"
+                android:ellipsize="end"
                 android:fontFamily="@font/poppins_semibold"
-                android:gravity="center_horizontal"
+                android:gravity="center_vertical"
+                android:singleLine="true"
                 android:textColor="@color/colorWhite"
                 android:textSize="@dimen/_9ssp" />
 
+            <LinearLayout
+                android:id="@+id/llHeaderRight"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_alignParentEnd="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/tvNetworkStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/_8ssp"
+                    android:background="#2E7D32"
+                    android:fontFamily="@font/poppins_semibold"
+                    android:paddingStart="@dimen/_6ssp"
+                    android:paddingTop="@dimen/_2ssp"
+                    android:paddingEnd="@dimen/_6ssp"
+                    android:paddingBottom="@dimen/_2ssp"
+                    android:text="ONLINE"
+                    android:textColor="@color/colorWhite"
+                    android:textSize="@dimen/_7ssp" />
+
+                <RelativeLayout
+                    android:id="@+id/rlNotificationBell"
+                    android:layout_width="@dimen/_28ssp"
+                    android:layout_height="@dimen/_28ssp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:id="@+id/ivNotificationBell"
+                        android:layout_width="@dimen/_20ssp"
+                        android:layout_height="@dimen/_20ssp"
+                        android:layout_centerInParent="true"
+                        android:contentDescription="Notifications and Sync Reports"
+                        app:srcCompat="@drawable/ic_notification_bell" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:id="@+id/tvNotificationBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentTop="true"
+                        android:layout_alignParentEnd="true"
+                        android:background="#D32F2F"
+                        android:fontFamily="@font/poppins_semibold"
+                        android:gravity="center"
+                        android:minWidth="@dimen/_12ssp"
+                        android:paddingStart="@dimen/_3ssp"
+                        android:paddingEnd="@dimen/_3ssp"
+                        android:text="0"
+                        android:textColor="@color/colorWhite"
+                        android:textSize="@dimen/_6ssp"
+                        android:visibility="gone" />
+                </RelativeLayout>
+
+            </LinearLayout>
 
         </RelativeLayout>
 

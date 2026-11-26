@@ -2062,6 +2062,17 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
         }
         updatedVoterInformation.isSyncToServer = 0
         updatedVoterInformation.isDataUploaded = 0
+        val hasLocalProfile = !updatedVoterInformation.electorProfileImage.isNullOrEmpty() &&
+            (updatedVoterInformation.electorProfileImage.startsWith("/") ||
+             updatedVoterInformation.electorProfileImage.startsWith("content://") ||
+             updatedVoterInformation.electorProfileImage.startsWith("file://"))
+        val hasLocalForm = !updatedVoterInformation.electorFormImage.isNullOrEmpty() &&
+            (updatedVoterInformation.electorFormImage.startsWith("/") ||
+             updatedVoterInformation.electorFormImage.startsWith("content://") ||
+             updatedVoterInformation.electorFormImage.startsWith("file://"))
+        if (hasLocalProfile || hasLocalForm) {
+            updatedVoterInformation.isImageUploaded = 0
+        }
         launch(Dispatchers.Main) {
             withContext(Dispatchers.IO) {
                 val isVoterDownloaded = dataBaseInstance.votersListDao()
@@ -2071,7 +2082,16 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
                 else
                     dataBaseInstance.votersListDao().insert(updatedVoterInformation)
             }
-            alert("Voter Details updated successfully") {
+            try {
+                com.pngelectoral.datasync.SyncV2Worker.enqueueWardSync(
+                    this@EditVoterDetailsActivity,
+                    wardId = 0,
+                    isImmediate = true
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            alert("Voter Details updated successfully. Auto-sync started in background.") {
                 okButton {
                     val resultIntent = Intent()
                     resultIntent.putExtra("NEED_REFRESH", true)

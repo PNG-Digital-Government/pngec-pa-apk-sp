@@ -372,6 +372,7 @@
         <service android:name=".datasync.DownloadPreliminaryRollSyncService" />
         <service android:name=".datasync.DownloadGeoStructureDataSyncService" />
         <service android:name=".datasync.DownloadNewVotersSyncService" />
+        <service android:name=".datasync.NationwideRollDownloadService" />
     </application>
 
 </manifest>
