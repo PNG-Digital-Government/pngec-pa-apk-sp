@@ -6,15 +6,18 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.bumptech.glide.Glide
 import com.pngelectoral.BuildConfig
 import com.pngelectoral.R
 import com.pngelectoral.base.BaseActivity
@@ -22,6 +25,8 @@ import com.pngelectoral.data.db.DatabaseClient
 import com.pngelectoral.datasync.BackgroundJobTracker
 import com.pngelectoral.datasync.SyncReportGenerator
 import com.pngelectoral.datasync.SyncV2Worker
+import com.pngelectoral.ui.model.VotersList
+import com.pngelectoral.utility.CommonMethods
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,14 +49,33 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
 
     private var filterType: String = ApiConstants.PNGEC_GEO_STRUCTURE
     private var wardDisplay: String = "-"
+    private var pendingDataCount: Int = 0
+    private var pendingImagesCount: Int = 0
+    private var pendingLoaded: Boolean = false
 
     private lateinit var tvWardSummary: TextView
     private lateinit var tvPendingSummary: TextView
+    private lateinit var tvPendingListHeader: TextView
+    private lateinit var llPendingVotersList: LinearLayout
     private lateinit var cbStartSync: CheckBox
     private lateinit var btnOk: Button
     private lateinit var btnCancel: Button
-    private lateinit var btnBack: ImageButton
+    private lateinit var btnBack: ImageView
     private lateinit var llScheduleList: LinearLayout
+
+    private data class PendingVoterItem(
+        val voter: VotersList,
+        val needsDataSync: Boolean,
+        val needsImageSync: Boolean
+    )
+
+    private data class ScheduleScreenSnapshot(
+        val wardContext: SyncReportGenerator.WardContext,
+        val pendingDataCount: Int,
+        val pendingImagesCount: Int,
+        val pendingItems: List<PendingVoterItem>,
+        val schedules: List<BackgroundJobTracker.SyncScheduleEntry>
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +86,8 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
 
         tvWardSummary = findViewById(R.id.tvWardSummary)
         tvPendingSummary = findViewById(R.id.tvPendingSummary)
+        tvPendingListHeader = findViewById(R.id.tvPendingListHeader)
+        llPendingVotersList = findViewById(R.id.llPendingVotersList)
         cbStartSync = findViewById(R.id.cbStartSync)
         btnOk = findViewById(R.id.btnOk)
         btnCancel = findViewById(R.id.btnCancel)
@@ -72,6 +98,16 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
         btnCancel.setOnClickListener { finish() }
 
         btnOk.setOnClickListener {
+            if (pendingLoaded && pendingDataCount == 0 && pendingImagesCount == 0) {
+                cbStartSync.isChecked = false
+                AlertDialog.Builder(this)
+                    .setTitle("No Pending Data To Sync")
+                    .setMessage("All voter records and images are already synced to the server (0 pending).")
+                    .setPositiveButton("OK", null)
+                    .show()
+                return@setOnClickListener
+            }
+
             if (!cbStartSync.isChecked) {
                 AlertDialog.Builder(this)
                     .setTitle("Start Sync Required")
@@ -142,22 +178,155 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
             val info = withContext(Dispatchers.IO) {
                 val wc = SyncReportGenerator.resolveWardContext(this@SyncScheduleActivity, filterType)
                 val dao = DatabaseClient.getInstance(this@SyncScheduleActivity).appDatabase.votersListDao()
-                val pendingData = dao.updatedDataOnlyVotersList?.size ?: 0
-                val pendingImages = dao.updatedImageOnlyVotersList?.size ?: 0
+                val pendingDataList = dao.updatedDataOnlyVotersList ?: emptyList()
+                val pendingImageList = dao.updatedImageOnlyVotersList ?: emptyList()
                 val schedules = BackgroundJobTracker.getSchedules(this@SyncScheduleActivity)
-                Triple(wc, Pair(pendingData, pendingImages), schedules)
+
+                val merged = LinkedHashMap<String, PendingVoterItem>()
+                for (v in pendingDataList) {
+                    val key = if (v.tempElectorId > 0) "T_${v.tempElectorId}" else "E_${v.electorId}_${v.fName}_${v.lName}"
+                    merged[key] = PendingVoterItem(v, needsDataSync = true, needsImageSync = false)
+                }
+                for (v in pendingImageList) {
+                    val key = if (v.tempElectorId > 0) "T_${v.tempElectorId}" else "E_${v.electorId}_${v.fName}_${v.lName}"
+                    val existing = merged[key]
+                    if (existing != null) {
+                        merged[key] = existing.copy(needsImageSync = true)
+                    } else {
+                        merged[key] = PendingVoterItem(v, needsDataSync = false, needsImageSync = true)
+                    }
+                }
+
+                ScheduleScreenSnapshot(
+                    wardContext = wc,
+                    pendingDataCount = pendingDataList.size,
+                    pendingImagesCount = pendingImageList.size,
+                    pendingItems = merged.values.toList(),
+                    schedules = schedules
+                )
             }
 
-            val wc = info.first
-            val pendingData = info.second.first
-            val pendingImages = info.second.second
-            val schedules = info.third
+            val wc = info.wardContext
+            pendingDataCount = info.pendingDataCount
+            pendingImagesCount = info.pendingImagesCount
+            pendingLoaded = true
 
             wardDisplay = wc.wardDisplay
             tvWardSummary.text = "Ward: ${wc.wardDisplay}"
-            tvPendingSummary.text = "Pending to sync: $pendingData voter record(s), $pendingImages voter/photo item(s)"
+            tvPendingSummary.text = "Pending to sync: $pendingDataCount voter record(s), $pendingImagesCount voter/photo item(s)"
+            tvPendingListHeader.text = "Pending Voters To Sync (${info.pendingItems.size})"
 
-            renderSchedules(schedules)
+            val hasPending = pendingDataCount > 0 || pendingImagesCount > 0
+            cbStartSync.isEnabled = hasPending
+            if (!hasPending) {
+                cbStartSync.isChecked = false
+            }
+
+            renderPendingVoters(info.pendingItems)
+            renderSchedules(info.schedules)
+        }
+    }
+
+    private fun renderPendingVoters(items: List<PendingVoterItem>) {
+        llPendingVotersList.removeAllViews()
+        val dp = resources.displayMetrics.density
+        fun toPx(v: Int): Int = (v * dp).toInt()
+
+        if (items.isEmpty()) {
+            llPendingVotersList.addView(TextView(this).apply {
+                text = "All voter records and images are synced to the server (0 pending)."
+                setTextColor(Color.parseColor("#1B5E20"))
+                textSize = 13f
+                setPadding(toPx(4), toPx(8), toPx(4), toPx(8))
+            })
+            return
+        }
+
+        val maxDisplay = 50
+        val inflater = LayoutInflater.from(this)
+        for (item in items.take(maxDisplay)) {
+            val voter = item.voter
+            val cardView = inflater.inflate(R.layout.item_pending_sync_voter, llPendingVotersList, false)
+
+            val ivVoterImage = cardView.findViewById<ImageView>(R.id.ivVoterImage)
+            val tvVoterName = cardView.findViewById<TextView>(R.id.tvVoterName)
+            val tvVoterId = cardView.findViewById<TextView>(R.id.tvVoterId)
+            val tvUpdatedDate = cardView.findViewById<TextView>(R.id.tvUpdatedDate)
+            val tvSyncPendingType = cardView.findViewById<TextView>(R.id.tvSyncPendingType)
+            val tvVoterLocation = cardView.findViewById<TextView>(R.id.tvVoterLocation)
+            val tvVoterStatus = cardView.findViewById<TextView>(R.id.tvVoterStatus)
+
+            val fullName = listOf(
+                CommonMethods.getVoterDetails(voter.fName),
+                CommonMethods.getVoterDetails(voter.lName)
+            ).filter { it.isNotBlank() && it != "-" }.joinToString(" ").ifBlank {
+                "Elector #${voter.electorId}"
+            }
+            val genderCode = when (CommonMethods.getVoterDetails(voter.gender).trim().uppercase()) {
+                "MALE", "M" -> " (M)"
+                "FEMALE", "F" -> " (F)"
+                else -> ""
+            }
+            tvVoterName.text = "$fullName$genderCode"
+
+            val idNumber = if (voter.electorId > 0 && voter.electorId <= 1000000000000L) {
+                voter.electorId.toString()
+            } else if (voter.electorId > 0) {
+                voter.electorId.toString()
+            } else {
+                "0"
+            }
+            tvVoterId.text = "ID - $idNumber"
+
+            val postedRaw = voter.posted?.trim().orEmpty()
+            tvUpdatedDate.text = if (postedRaw.isNotEmpty()) {
+                postedRaw.substringBefore("T").ifEmpty { postedRaw }
+            } else {
+                "-"
+            }
+
+            val pendingType = when {
+                item.needsDataSync && item.needsImageSync -> "Data + Photos Pending"
+                item.needsDataSync -> "Data Pending"
+                else -> "Photos Pending"
+            }
+            tvSyncPendingType.text = pendingType
+
+            tvVoterLocation.text = CommonMethods.getVoterDetails(voter.locationName).ifBlank { "-" }
+            tvVoterStatus.text = CommonMethods.getVoterDetails(voter.status).ifBlank { "UPDATED" }
+
+            val profilePath = voter.electorProfileImage?.trim().orEmpty()
+            if (profilePath.isNotEmpty()) {
+                val localFile = File(profilePath)
+                if (localFile.exists()) {
+                    Glide.with(this)
+                        .load(Uri.fromFile(localFile))
+                        .placeholder(R.drawable.e_user)
+                        .error(R.drawable.e_user)
+                        .into(ivVoterImage)
+                } else if (profilePath.startsWith("http", ignoreCase = true)) {
+                    Glide.with(this)
+                        .load(profilePath)
+                        .placeholder(R.drawable.e_user)
+                        .error(R.drawable.e_user)
+                        .into(ivVoterImage)
+                } else {
+                    ivVoterImage.setImageResource(R.drawable.e_user)
+                }
+            } else {
+                ivVoterImage.setImageResource(R.drawable.e_user)
+            }
+
+            llPendingVotersList.addView(cardView)
+        }
+
+        if (items.size > maxDisplay) {
+            llPendingVotersList.addView(TextView(this).apply {
+                text = "+ ${items.size - maxDisplay} more pending voter(s) will also be included in this sync."
+                setTextColor(Color.parseColor("#475569"))
+                textSize = 12f
+                setPadding(toPx(4), toPx(4), toPx(4), toPx(8))
+            })
         }
     }
 

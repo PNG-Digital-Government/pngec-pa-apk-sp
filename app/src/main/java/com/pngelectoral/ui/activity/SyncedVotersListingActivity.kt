@@ -95,8 +95,17 @@ class SyncedVotersListingActivity : BaseActivity(), CoroutineScope {
         dataBaseInstance = DatabaseClient.getInstance(this).appDatabase
         statusList = CommonMethods.getStatusFilterList()
         districtId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_GEO_DISTRICT_ID, 0)
+        if (districtId == 0) {
+            districtId = loggedInDPOUserData.district.toIntOrNull() ?: 0
+        }
         llgId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LLG_ID, 0)
+        if (llgId == 0) {
+            llgId = loggedInDPOUserData.llg.toIntOrNull() ?: 0
+        }
         wardId = securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_WARD_ID, 0)
+        if (wardId == 0) {
+            wardId = loggedInDPOUserData.ward.toIntOrNull() ?: 0
+        }
         locationId =
             securedSharedPreferenceWrapper.getInt(ApiConstants.DPO_WORKING_ROLL_LOCATION_ID, 0)
 
@@ -128,8 +137,10 @@ class SyncedVotersListingActivity : BaseActivity(), CoroutineScope {
             val result: WardList? = withContext(Dispatchers.IO) {
                 dataBaseInstance.wardListDao()?.getDPOWard(wardId)
             }
-            wardNumber = result!!.wardNumber
-            wardNoAndName = "$wardNumber & $wardName"
+            if (result != null) {
+                wardNumber = result.wardNumber
+                wardNoAndName = "$wardNumber & $wardName"
+            }
         }
     }
 
@@ -755,19 +766,19 @@ class SyncedVotersListingActivity : BaseActivity(), CoroutineScope {
                         if (statusFilterList.isEmpty()) {
                             dataBaseInstance.votersListDao()
                                 .getDPOLOCATIONWiseSyncedVotersList(
-                                    districtId.toString(),
-                                    llgId.toString(),
-                                    wardId.toString(),
-                                    locationId.toString(),
+                                    districtId,
+                                    llgId,
+                                    wardId,
+                                    locationId,
                                     statusList
                                 )
                         } else {
                             dataBaseInstance.votersListDao()
                                 .getDPOLOCATIONWiseSyncedVotersListWithFilter(
-                                    districtId.toString(),
-                                    llgId.toString(),
-                                    wardId.toString(),
-                                    locationId.toString(),
+                                    districtId,
+                                    llgId,
+                                    wardId,
+                                    locationId,
                                     statusList,
                                     statusFilterList
                                 )
@@ -777,17 +788,17 @@ class SyncedVotersListingActivity : BaseActivity(), CoroutineScope {
                         if (statusFilterList.isEmpty()) {
                             dataBaseInstance.votersListDao()
                                 .getDPOWARDWiseSyncedVotersList(
-                                    districtId.toString(),
-                                    llgId.toString(),
-                                    wardId.toString(),
+                                    districtId,
+                                    llgId,
+                                    wardId,
                                     statusList
                                 )
                         } else {
                             dataBaseInstance.votersListDao()
                                 .getDPOWARDWiseSyncedVotersListWithFilter(
-                                    districtId.toString(),
-                                    llgId.toString(),
-                                    wardId.toString(),
+                                    districtId,
+                                    llgId,
+                                    wardId,
                                     statusList,
                                     statusFilterList
                                 )
@@ -796,15 +807,15 @@ class SyncedVotersListingActivity : BaseActivity(), CoroutineScope {
                         if (statusFilterList.isEmpty()) {
                             dataBaseInstance.votersListDao()
                                 .getDPOLLGWiseSyncedVotersList(
-                                    districtId.toString(),
-                                    llgId.toString(),
+                                    districtId,
+                                    llgId,
                                     statusList
                                 )
                         } else {
                             dataBaseInstance.votersListDao()
                                 .getDPOLLGWiseSyncedVotersListWithFilter(
-                                    districtId.toString(),
-                                    llgId.toString(),
+                                    districtId,
+                                    llgId,
                                     statusList,
                                     statusFilterList
                                 )
@@ -813,13 +824,13 @@ class SyncedVotersListingActivity : BaseActivity(), CoroutineScope {
                         if (statusFilterList.isEmpty()) {
                             dataBaseInstance.votersListDao()
                                 .getDPODistrictWiseSyncedVotersList(
-                                    districtId.toString(),
+                                    districtId,
                                     statusList
                                 )
                         } else {
                             dataBaseInstance.votersListDao()
                                 .getDPODistrictWiseSyncedVotersListWithFilter(
-                                    districtId.toString(),
+                                    districtId,
                                     statusList,
                                     statusFilterList
                                 )

@@ -160,21 +160,38 @@ object DailySyncReportHelper {
         if (entries.isEmpty()) return ""
 
         val fileName = "Daily_Sync_Summary_${todayFileStamp()}.pdf"
-        val outputFile = try {
-            val publicDir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-                REPORT_SUBDIR
-            )
-            if (!publicDir.exists()) publicDir.mkdirs()
-            val target = File(publicDir, fileName)
-            target.createNewFile()
-            target
-        } catch (_: Exception) {
-            val fallbackDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), REPORT_SUBDIR)
-            if (!fallbackDir.exists()) fallbackDir.mkdirs()
-            val fallback = File(fallbackDir, fileName)
-            fallback.createNewFile()
-            fallback
+        val candidateFiles = listOf(
+            File(
+                File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                    REPORT_SUBDIR
+                ),
+                fileName
+            ),
+            File(
+                File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), REPORT_SUBDIR),
+                fileName
+            ),
+            File(File(context.cacheDir, REPORT_SUBDIR), fileName)
+        )
+
+        var outputFile: File? = null
+        var pdfDocument: PdfDocument? = null
+        for (candidate in candidateFiles) {
+            try {
+                candidate.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                if (candidate.exists()) candidate.delete()
+                val writer = PdfWriter(candidate)
+                pdfDocument = PdfDocument(writer)
+                outputFile = candidate
+                break
+            } catch (_: Exception) {
+                // Try next storage location (e.g. Android 11+ scoped storage fallback)
+            }
+        }
+
+        if (outputFile == null || pdfDocument == null) {
+            return ""
         }
 
         val pref = SecuredSharedPreferenceWrapper(context.applicationContext, "png_electoral")
@@ -183,7 +200,6 @@ object DailySyncReportHelper {
         val userData = pref.getObject(ApiConstants.DPO_LOGGED_IN_USER_DATA, DPOUserData::class.java)
         val displayDpo = if (dpoName.isNotEmpty()) dpoName else (userData?.fullName ?: "Field Operator")
 
-        val pdfDocument = PdfDocument(PdfWriter(outputFile))
         pdfDocument.defaultPageSize = PageSize.A4
         val document = Document(pdfDocument)
 

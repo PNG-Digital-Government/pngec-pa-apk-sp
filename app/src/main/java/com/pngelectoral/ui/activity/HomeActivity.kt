@@ -1028,15 +1028,23 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                         dialog.dismiss()
                         if (syncedTodayCount > 0) {
                             launch(Dispatchers.Main) {
-                                val pdfPath = withContext(Dispatchers.IO) {
-                                    DailySyncReportHelper.generateConsolidatedDailyPdf(this@HomeActivity)
-                                }
-                                if (pdfPath.isNotEmpty()) {
-                                    openSyncReportFile(pdfPath)
-                                } else if (lastReportPath.isNotEmpty()) {
-                                    openSyncReportFile(lastReportPath)
-                                } else {
-                                    Toast.makeText(this@HomeActivity, "No sync report available yet today.", Toast.LENGTH_SHORT).show()
+                                try {
+                                    val pdfPath = withContext(Dispatchers.IO) {
+                                        DailySyncReportHelper.generateConsolidatedDailyPdf(this@HomeActivity)
+                                    }
+                                    if (pdfPath.isNotEmpty() && File(pdfPath).exists()) {
+                                        openSyncReportFile(pdfPath)
+                                    } else if (lastReportPath.isNotEmpty() && File(lastReportPath).exists()) {
+                                        openSyncReportFile(lastReportPath)
+                                    } else {
+                                        Toast.makeText(this@HomeActivity, "No sync report available yet today.", Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    if (lastReportPath.isNotEmpty() && File(lastReportPath).exists()) {
+                                        openSyncReportFile(lastReportPath)
+                                    } else {
+                                        Toast.makeText(this@HomeActivity, "Unable to generate report: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
                         } else {

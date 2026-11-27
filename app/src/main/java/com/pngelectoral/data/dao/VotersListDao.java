@@ -764,28 +764,28 @@ public interface VotersListDao {
     List<VotersList> getDPOLOCATIONWiseUpdatedVotersListToSyncWithStatusFilterAndImageForMKA(String districtId, String llgId, String wardId, String locationId, List<String> statusFilterList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId AND status NOT IN (:statusList) ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPODistrictWiseSyncedVotersList(String districtId, List<String> statusList);
+    List<VotersList> getDPODistrictWiseSyncedVotersList(int districtId, List<String> statusList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId AND status NOT IN (:statusList) AND status IN (:statusFilterList) ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPODistrictWiseSyncedVotersListWithFilter(String districtId, List<String> statusList, List<String> statusFilterList);
+    List<VotersList> getDPODistrictWiseSyncedVotersListWithFilter(int districtId, List<String> statusList, List<String> statusFilterList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId And llgId=:llgId AND status NOT IN (:statusList)  ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPOLLGWiseSyncedVotersList(String districtId, String llgId, List<String> statusList);
+    List<VotersList> getDPOLLGWiseSyncedVotersList(int districtId, int llgId, List<String> statusList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId And llgId=:llgId AND status NOT IN (:statusList)  AND status IN (:statusFilterList) ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPOLLGWiseSyncedVotersListWithFilter(String districtId, String llgId, List<String> statusList, List<String> statusFilterList);
+    List<VotersList> getDPOLLGWiseSyncedVotersListWithFilter(int districtId, int llgId, List<String> statusList, List<String> statusFilterList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId And llgId=:llgId And wardId=:wardId AND status NOT IN (:statusList)  ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPOWARDWiseSyncedVotersList(String districtId, String llgId, String wardId, List<String> statusList);
+    List<VotersList> getDPOWARDWiseSyncedVotersList(int districtId, int llgId, int wardId, List<String> statusList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId And llgId=:llgId And wardId=:wardId AND status NOT IN (:statusList)  AND status IN (:statusFilterList) ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPOWARDWiseSyncedVotersListWithFilter(String districtId, String llgId, String wardId, List<String> statusList, List<String> statusFilterList);
+    List<VotersList> getDPOWARDWiseSyncedVotersListWithFilter(int districtId, int llgId, int wardId, List<String> statusList, List<String> statusFilterList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId And llgId=:llgId And wardId=:wardId And locationId=:locationId AND status NOT IN (:statusList)  ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPOLOCATIONWiseSyncedVotersList(String districtId, String llgId, String wardId, String locationId, List<String> statusList);
+    List<VotersList> getDPOLOCATIONWiseSyncedVotersList(int districtId, int llgId, int wardId, int locationId, List<String> statusList);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 1 And syncStatus = 1 And districtId=:districtId And llgId=:llgId And wardId=:wardId And locationId=:locationId AND status NOT IN (:statusList)  AND status IN (:statusFilterList) ORDER BY LOWER(llgName) ASC,LOWER(wardName) ASC,LOWER(locationName) ASC,LOWER(lName) ASC,LOWER(fName) ASC")
-    List<VotersList> getDPOLOCATIONWiseSyncedVotersListWithFilter(String districtId, String llgId, String wardId, String locationId, List<String> statusList, List<String> statusFilterList);
+    List<VotersList> getDPOLOCATIONWiseSyncedVotersListWithFilter(int districtId, int llgId, int wardId, int locationId, List<String> statusList, List<String> statusFilterList);
 
     @Query("UPDATE voterslist SET isSyncToServer = 0  WHERE tempElectorId = :localVoterId")
     void updateNewVoterSyncStatusToUnSync(Integer localVoterId);

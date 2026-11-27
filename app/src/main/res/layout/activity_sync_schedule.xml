@@ -5,36 +5,27 @@
     android:background="@color/loginBackground"
     android:orientation="vertical">
 
-    <!-- Header -->
+    <!-- Header (matches app-wide Home icon + centered title) -->
     <RelativeLayout
+        android:id="@+id/rlHeader"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/_45ssp"
-        android:background="@color/colorPrimary"
-        android:paddingStart="@dimen/_10ssp"
-        android:paddingEnd="@dimen/_10ssp">
+        android:layout_height="@dimen/_50ssp"
+        android:background="@color/colorPrimary">
 
-        <ImageButton
+        <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/btnBack"
-            android:layout_width="@dimen/_28ssp"
-            android:layout_height="@dimen/_28ssp"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Back"
-            android:src="@android:drawable/ic_menu_revert"
-            android:tint="@color/colorWhite" />
+            style="@style/home_button_image" />
 
-        <TextView
+        <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/tvSyncHeader"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_centerVertical="true"
-            android:layout_marginStart="@dimen/_8ssp"
-            android:layout_toEndOf="@id/btnBack"
-            android:fontFamily="@font/poppins_semibold"
+            android:layout_centerInParent="true"
+            android:fontFamily="@font/poppins_bold"
             android:text="Schedule Voter Sync"
             android:textColor="@color/colorWhite"
-            android:textSize="@dimen/_11ssp" />
+            android:textSize="@dimen/_16ssp"
+            android:textStyle="bold" />
     </RelativeLayout>
 
     <ScrollView
@@ -127,6 +118,24 @@
                         android:textColor="@color/colorWhite" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- Pending Unsynced Voters Section -->
+            <TextView
+                android:id="@+id/tvPendingListHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="8dp"
+                android:fontFamily="@font/poppins_semibold"
+                android:text="Pending Voters To Sync (0)"
+                android:textColor="@color/color_22_22_22"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/llPendingVotersList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
 
             <!-- Schedules & History Section -->
             <TextView
