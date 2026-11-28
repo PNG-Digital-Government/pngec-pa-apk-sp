@@ -32,6 +32,15 @@ public interface VotersListDao {
     @Query("UPDATE voterslist SET isSyncToServer = 1, isDataUploaded = 1,status = 'OLD' WHERE electorId = :updateElectorID")
     void revertVoterStatus(Long updateElectorID);
 
+    @Query("SELECT * FROM voterslist WHERE electorId = :electorId LIMIT 1")
+    VotersList getVoterByElectorId(Long electorId);
+
+    @Query("DELETE FROM voterslist WHERE electorId = :electorId")
+    void deleteVoterByElectorId(Long electorId);
+
+    @Query("UPDATE voterslist SET isSyncToServer = 1, isDataUploaded = 1, syncStatus = 1, status = 'OLD', syncDateTime = :syncDateTime WHERE electorId = :electorId")
+    void markExistingVoterAsSynced(Long electorId, String syncDateTime);
+
     @Query("UPDATE voterslist SET electorId = :newElectorId, isSyncToServer = 1, isDataUploaded = 1, syncStatus = 1, status = 'OLD', syncDateTime = :syncDateTime WHERE (uploadId IS NOT NULL AND uploadId != '' AND uploadId = :uploadId) OR (tempElectorId IS NOT NULL AND tempElectorId = :tempElectorId AND tempElectorId > 0) OR (electorId IS NOT NULL AND electorId = :newElectorId)")
     void markVoterAsSynced(Long newElectorId, String uploadId, Integer tempElectorId, String syncDateTime);
 
@@ -61,6 +70,9 @@ public interface VotersListDao {
 
     @Query("UPDATE voterslist SET isImageUploaded = 1 WHERE (electorId IS NOT NULL AND electorId = :electorId) OR (uploadId IS NOT NULL AND uploadId != '' AND uploadId = :uploadId)")
     void markImageAsUploaded(Long electorId, String uploadId);
+
+    @Query("UPDATE voterslist SET isImageUploaded = 0, electorProfileImage = :profilePath WHERE electorId = :electorId")
+    void markProfileImagePending(Long electorId, String profilePath);
 
     @Query("SELECT * FROM voterslist WHERE isSyncToServer = 0 And isDataUploaded = 0 And isImageUploaded = 0")
     List<VotersList> getUpdatedVotersList();
@@ -334,6 +346,15 @@ public interface VotersListDao {
 
     @Query("SELECT * FROM voterslist WHERE regionId = :filterRegionId AND provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND locationId = :filterLocationId AND( NULLIF(gender, '') is null  OR LOWER(gender) not in('f','m')) OR  clanId is null  ORDER BY LOWER(lName) ASC")
     List<VotersList> getLocationRollLocationFilteredVotersListIsClanGenderNull(int filterRegionId, int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId, int filterLocationId);
+
+    @Query("SELECT * FROM voterslist WHERE provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL) ORDER BY LOWER(lName) ASC")
+    List<VotersList> getWardVotersMissingGenderOrDob(int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId);
+
+    @Query("SELECT * FROM voterslist WHERE provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND locationId = :filterLocationId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL) ORDER BY LOWER(lName) ASC")
+    List<VotersList> getLocationVotersMissingGenderOrDob(int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId, int filterLocationId);
+
+    @Query("SELECT * FROM voterslist WHERE districtId = :filterDistrictId AND llgId = :filterLLGId AND mkaWardId = :filterWardId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL) ORDER BY LOWER(lName) ASC")
+    List<VotersList> getMkaWardVotersMissingGenderOrDob(int filterDistrictId, int filterLLGId, int filterWardId);
 
     @Query("SELECT * FROM voterslist WHERE regionId = :filterRegionId AND provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND clanId = :clanId ORDER BY LOWER(lName) ASC")
     List<VotersList> getWardRollWardFilteredVotersListClan(int filterRegionId, int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId,int clanId);

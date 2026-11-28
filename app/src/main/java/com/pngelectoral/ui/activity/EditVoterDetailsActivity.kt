@@ -780,6 +780,15 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
             finish()
         }
 
+        binding?.ivVoterImage?.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.CAMERA), 102)
+                return@setOnClickListener
+            }
+            val voterImageCaptureIntent = Intent(this, VoterUpdateFaceDetectionActivity::class.java)
+            startActivityForResult(voterImageCaptureIntent, ApiConstants.REQ_CAMERA)
+        }
+
 
         binding?.etGender?.setOnClickListener {
             showGenderOptions()
@@ -1914,6 +1923,10 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
         suburb: String,
         clanId : Int
     ): Boolean {
+        // A new photo was captured — that counts as a change even if no data field was edited.
+        if (!selectedImagePath.isNullOrEmpty()) {
+            return true
+        }
         when {
             voterDetailsResponse.lName != lastName -> {
                 return true
@@ -2062,16 +2075,23 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
         }
         updatedVoterInformation.isSyncToServer = 0
         updatedVoterInformation.isDataUploaded = 0
-        val hasLocalProfile = !updatedVoterInformation.electorProfileImage.isNullOrEmpty() &&
-            (updatedVoterInformation.electorProfileImage.startsWith("/") ||
-             updatedVoterInformation.electorProfileImage.startsWith("content://") ||
-             updatedVoterInformation.electorProfileImage.startsWith("file://"))
-        val hasLocalForm = !updatedVoterInformation.electorFormImage.isNullOrEmpty() &&
-            (updatedVoterInformation.electorFormImage.startsWith("/") ||
-             updatedVoterInformation.electorFormImage.startsWith("content://") ||
-             updatedVoterInformation.electorFormImage.startsWith("file://"))
-        if (hasLocalProfile || hasLocalForm) {
+        // If a new photo was captured in this session, always mark image as pending upload
+        if (!selectedImagePath.isNullOrEmpty()) {
+            updatedVoterInformation.electorProfileImage = selectedImagePath
             updatedVoterInformation.isImageUploaded = 0
+        } else {
+            // No new photo — check if the existing image is a local file that still needs upload
+            val hasLocalProfile = !updatedVoterInformation.electorProfileImage.isNullOrEmpty() &&
+                (updatedVoterInformation.electorProfileImage.startsWith("/") ||
+                 updatedVoterInformation.electorProfileImage.startsWith("content://") ||
+                 updatedVoterInformation.electorProfileImage.startsWith("file://"))
+            val hasLocalForm = !updatedVoterInformation.electorFormImage.isNullOrEmpty() &&
+                (updatedVoterInformation.electorFormImage.startsWith("/") ||
+                 updatedVoterInformation.electorFormImage.startsWith("content://") ||
+                 updatedVoterInformation.electorFormImage.startsWith("file://"))
+            if (hasLocalProfile || hasLocalForm) {
+                updatedVoterInformation.isImageUploaded = 0
+            }
         }
         launch(Dispatchers.Main) {
             withContext(Dispatchers.IO) {
@@ -2081,6 +2101,14 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
                     dataBaseInstance.votersListDao().update(updatedVoterInformation)
                 else
                     dataBaseInstance.votersListDao().insert(updatedVoterInformation)
+
+                // Always force-mark image pending via direct SQL to bypass Room @Update default overwrite
+                if (!selectedImagePath.isNullOrEmpty()) {
+                    val eid = updatedVoterInformation.electorId ?: 0L
+                    if (eid > 0L) {
+                        dataBaseInstance.votersListDao().markProfileImagePending(eid, selectedImagePath!!)
+                    }
+                }
             }
             // Feedback 6: Sync is only started when the DPO explicitly schedules it from the Sync screen.
             alert("Voter Details updated successfully. Open Sync when ready to upload.") {
@@ -2265,6 +2293,21 @@ class EditVoterDetailsActivity : BaseActivity(), CoroutineScope {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == ApiConstants.REQ_CAMERA && resultCode == Activity.RESULT_OK && data != null) {
+            val capturedPath = data.getStringExtra("Image_path")
+            if (!capturedPath.isNullOrEmpty()) {
+                selectedImagePath = capturedPath
+                voterDetailsResponse.electorProfileImage = capturedPath
+                voterDetailsResponse.isImageUploaded = 0
+                Glide.with(this)
+                    .load(Uri.fromFile(File(capturedPath)))
+                    .placeholder(R.drawable.e_user)
+                    .error(R.drawable.e_user)
+                    .into(binding?.ivVoterImage!!)
+                android.widget.Toast.makeText(this, "Photo updated. Tap Submit to save.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         if (requestCode == RC_SCAN_SEVISPASS) {
             val result = com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(resultCode, data)
             if (result != null && result.contents != null) {

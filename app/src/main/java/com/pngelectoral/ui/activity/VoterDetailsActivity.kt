@@ -618,6 +618,9 @@ class VoterDetailsActivity : BaseActivity(), CoroutineScope {
         override fun doInBackground(vararg p0: Void?): Void? {
             val data = dataBaseInstance.votersListDao()
             data.update(updatedVoterInformation)
+            if (!selectedImagePath.isNullOrEmpty() && (updatedVoterInformation.electorId ?: 0L) > 0L) {
+                data.markProfileImagePending(updatedVoterInformation.electorId, selectedImagePath!!)
+            }
             return null
 
         }
@@ -648,10 +651,35 @@ class VoterDetailsActivity : BaseActivity(), CoroutineScope {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ApiConstants.EDIT_VOTER_DETAILS && resultCode == Activity.RESULT_OK && data != null) {
+            if (data.getBooleanExtra("NEED_REFRESH", false)) {
+                val resultIntent = Intent()
+                resultIntent.putExtra("NEED_REFRESH", true)
+                setResult(Activity.RESULT_OK, resultIntent)
+                finish()
+            } else {
+                voterDetailsResponse = data.getSerializableExtra(ApiConstants.VOTER_DETAILS) as VotersList
+                binding?.tvVoterName?.text = CommonMethods.getVoterName(voterDetailsResponse)
+                setVoterData(voterDetailsResponse)
+            }
+            return
+        }
+
+        if (requestCode != ApiConstants.REQ_CAMERA || resultCode != Activity.RESULT_OK || data == null) {
+            return
+        }
+
+        val capturedPath = data.getStringExtra("Image_path")
+        if (capturedPath.isNullOrEmpty()) {
+            return
+        }
+        selectedImagePath = capturedPath
+
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.update_crop_image_view, null) // Inflate custom layout
 
-        val builder = AlertDialog.Builder(this, R.style.full_screen_dialog_1) // Use a custom style
+        val previewDialog = AlertDialog.Builder(this, R.style.full_screen_dialog_1) // Use a custom style
             .setView(view)
             .create()
 
@@ -661,84 +689,40 @@ class VoterDetailsActivity : BaseActivity(), CoroutineScope {
         val btnReCapture =
             view.findViewById<androidx.appcompat.widget.AppCompatButton>(R.id.btnReCapture)
 
-        selectedImagePath = data?.getStringExtra("Image_path")
-        val image = File(selectedImagePath!!)
+        val image = File(capturedPath)
         imageView.setImageURI(Uri.fromFile(image))
-        builder.setTitle("")
-
-        builder.setCancelable(false) // Prevents dismissal by tapping outside or pressing back
-
+        previewDialog.setTitle("")
+        previewDialog.setCancelable(false)
 
         btnSave?.setOnClickListener {
+            val confirmBuilder = AlertDialog.Builder(this)
+            confirmBuilder.setTitle("Save Voter Image")
+            confirmBuilder.setMessage("Are you sure save voter Image?")
+            confirmBuilder.setCancelable(false)
+            confirmBuilder.setPositiveButton("Save") { _, _ ->
+                previewDialog.dismiss()
+                Glide.with(this).load(Uri.fromFile(image))
+                    .into(binding?.ivVoterImage!!)
 
-            val builder = AlertDialog.Builder(this)
-            builder.setTitle("Save Voter Image")
-            builder.setMessage("Are you sure save voter Image?")
-            builder.setCancelable(false)
-            // Set the positive button ("Save")
-                builder.setPositiveButton("Save") { dialog, which ->
-
-                    super.onActivityResult(requestCode, resultCode, data)
-                    if (requestCode == ApiConstants.EDIT_VOTER_DETAILS
-                        && resultCode == Activity.RESULT_OK
-                    ) {
-                        if (data?.getBooleanExtra("NEED_REFRESH", false)!!) {
-                            val resultIntent = Intent()
-                            resultIntent.putExtra("NEED_REFRESH", true)
-                            setResult(Activity.RESULT_OK, resultIntent)
-                            finish()
-                        } else {
-                            voterDetailsResponse =
-                                data.getSerializableExtra(ApiConstants.VOTER_DETAILS) as VotersList
-                            binding?.tvVoterName?.text =
-                                CommonMethods.getVoterName(voterDetailsResponse)
-                            setVoterData(voterDetailsResponse)
-                        }
-
-                    } else if (requestCode == ApiConstants.REQ_CAMERA) {
-                        if (resultCode == Activity.RESULT_OK && data != null) {
-                            selectedImagePath = data.getStringExtra("Image_path")
-                            if (selectedImagePath != null) {
-                                val image =
-                                    File(selectedImagePath!!)
-                                Glide.with(this).load(Uri.fromFile(image))
-                                    .into(binding?.ivVoterImage!!)
-
-                                if (voterDetailsResponse.status == "NEW" || voterDetailsResponse.status == "TRANSFERRED IN") {
-                                    binding?.etStatus?.text = voterDetailsResponse.status
-                                } else {
-                                    binding?.etStatus?.text = getString(R.string.updated)
-                                }
-
-//                    binding?.etStatus?.text = getString(R.string.updated)
-                                updateVoterStatus()
-                            }
-                        }
-
-                    }
+                if (voterDetailsResponse.status == "NEW" || voterDetailsResponse.status == "TRANSFERRED IN") {
+                    binding?.etStatus?.text = voterDetailsResponse.status
+                } else {
+                    binding?.etStatus?.text = getString(R.string.updated)
                 }
-
-            // Set the negative button ("Cancel")
-            builder.setNegativeButton("Cancel") { dialog, which ->
-                // Dismiss the dialog
+                updateVoterStatus()
+            }
+            confirmBuilder.setNegativeButton("Cancel") { dialog, _ ->
                 dialog.dismiss()
             }
-
-            // Create and show the AlertDialog
-            val dialog: AlertDialog = builder.create()
-            dialog.show()
-
+            confirmBuilder.show()
         }
 
-
         btnReCapture.setOnClickListener {
-            // Logic for the "Retry" action goes here
+            previewDialog.dismiss()
             captureImage()
         }
 
-        // Create and show the dialog
-
-        builder.show()
+        previewDialog.show()
     }
 
     private fun requestCameraPermission() {

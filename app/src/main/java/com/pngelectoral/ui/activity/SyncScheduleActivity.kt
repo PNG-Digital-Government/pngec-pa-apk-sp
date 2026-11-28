@@ -51,6 +51,7 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
     private var wardDisplay: String = "-"
     private var pendingDataCount: Int = 0
     private var pendingImagesCount: Int = 0
+    private var missingGenderOrDobCount: Int = 0
     private var pendingLoaded: Boolean = false
 
     private lateinit var tvWardSummary: TextView
@@ -73,6 +74,8 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
         val wardContext: SyncReportGenerator.WardContext,
         val pendingDataCount: Int,
         val pendingImagesCount: Int,
+        val missingGenderOrDobCount: Int,
+        val statusBreakdown: String,
         val pendingItems: List<PendingVoterItem>,
         val schedules: List<BackgroundJobTracker.SyncScheduleEntry>
     )
@@ -98,6 +101,19 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
         btnCancel.setOnClickListener { finish() }
 
         btnOk.setOnClickListener {
+            if (pendingLoaded && missingGenderOrDobCount > 0) {
+                cbStartSync.isChecked = false
+                AlertDialog.Builder(this)
+                    .setTitle("Gender / Date of Birth Missing")
+                    .setMessage(
+                        "Cannot start sync: $missingGenderOrDobCount voter(s) in Ward $wardDisplay are missing Gender or Date of Birth.\n\n" +
+                            "Both Gender and Date of Birth are required for voting. Please update those records in Working Roll before syncing."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+                return@setOnClickListener
+            }
+
             if (pendingLoaded && pendingDataCount == 0 && pendingImagesCount == 0) {
                 cbStartSync.isChecked = false
                 AlertDialog.Builder(this)
@@ -177,18 +193,18 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
         launch(Dispatchers.Main) {
             val info = withContext(Dispatchers.IO) {
                 val wc = SyncReportGenerator.resolveWardContext(this@SyncScheduleActivity, filterType)
-                val dao = DatabaseClient.getInstance(this@SyncScheduleActivity).appDatabase.votersListDao()
-                val pendingDataList = dao.updatedDataOnlyVotersList ?: emptyList()
-                val pendingImageList = dao.updatedImageOnlyVotersList ?: emptyList()
+                val pendingDataList = SyncReportGenerator.getWardPendingDataVoters(this@SyncScheduleActivity, filterType)
+                val pendingImageList = SyncReportGenerator.getWardPendingImageVoters(this@SyncScheduleActivity, filterType)
+                val missingGdList = SyncReportGenerator.getWardVotersMissingGenderOrDob(this@SyncScheduleActivity, filterType)
                 val schedules = BackgroundJobTracker.getSchedules(this@SyncScheduleActivity)
 
                 val merged = LinkedHashMap<String, PendingVoterItem>()
                 for (v in pendingDataList) {
-                    val key = if (v.tempElectorId > 0) "T_${v.tempElectorId}" else "E_${v.electorId}_${v.fName}_${v.lName}"
+                    val key = if ((v.electorId ?: 0L) > 0L) "E_${v.electorId}" else "T_${v.tempElectorId}_${v.fName}_${v.lName}"
                     merged[key] = PendingVoterItem(v, needsDataSync = true, needsImageSync = false)
                 }
                 for (v in pendingImageList) {
-                    val key = if (v.tempElectorId > 0) "T_${v.tempElectorId}" else "E_${v.electorId}_${v.fName}_${v.lName}"
+                    val key = if ((v.electorId ?: 0L) > 0L) "E_${v.electorId}" else "T_${v.tempElectorId}_${v.fName}_${v.lName}"
                     val existing = merged[key]
                     if (existing != null) {
                         merged[key] = existing.copy(needsImageSync = true)
@@ -197,10 +213,17 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
                     }
                 }
 
+                val statusCounts = pendingDataList
+                    .groupBy { (it.status ?: "UPDATED").trim().ifEmpty { "UPDATED" } }
+                    .entries
+                    .joinToString(", ") { "${it.key}: ${it.value.size}" }
+
                 ScheduleScreenSnapshot(
                     wardContext = wc,
                     pendingDataCount = pendingDataList.size,
                     pendingImagesCount = pendingImageList.size,
+                    missingGenderOrDobCount = missingGdList.size,
+                    statusBreakdown = statusCounts,
                     pendingItems = merged.values.toList(),
                     schedules = schedules
                 )
@@ -209,11 +232,19 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
             val wc = info.wardContext
             pendingDataCount = info.pendingDataCount
             pendingImagesCount = info.pendingImagesCount
+            missingGenderOrDobCount = info.missingGenderOrDobCount
             pendingLoaded = true
 
             wardDisplay = wc.wardDisplay
             tvWardSummary.text = "Ward: ${wc.wardDisplay}"
-            tvPendingSummary.text = "Pending to sync: $pendingDataCount voter record(s), $pendingImagesCount voter/photo item(s)"
+            val breakdownSuffix = if (info.statusBreakdown.isNotEmpty()) " (${info.statusBreakdown})" else ""
+            val validationWarning = if (missingGenderOrDobCount > 0) {
+                "\n⚠ $missingGenderOrDobCount voter(s) missing Gender or Date of Birth — update before sync."
+            } else {
+                ""
+            }
+            tvPendingSummary.text =
+                "Pending to sync: $pendingDataCount voter record(s)$breakdownSuffix, $pendingImagesCount voter/photo item(s)$validationWarning"
             tvPendingListHeader.text = "Pending Voters To Sync (${info.pendingItems.size})"
 
             val hasPending = pendingDataCount > 0 || pendingImagesCount > 0

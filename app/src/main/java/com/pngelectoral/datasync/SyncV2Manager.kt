@@ -67,7 +67,28 @@ object SyncV2Manager {
                 val res = resultMap[voter.uploadId]
                 if (res != null && (res.isSuccess || res.status == "ALREADY_PROCESSED" || res.status == "QUEUED" || res.status == "SUCCESS")) {
                     val finalElectorId = if (res.electorId > 0) res.electorId else voter.electorId
-                    db.markVoterAsSynced(finalElectorId, voter.uploadId, voter.tempElectorId, currentSyncTime)
+                    try {
+                        if (voter.electorId == finalElectorId) {
+                            db.markExistingVoterAsSynced(finalElectorId, currentSyncTime)
+                        } else {
+                            val existingTarget = db.getVoterByElectorId(finalElectorId)
+                            if (existingTarget != null) {
+                                // Target primary key already exists locally: remove temp row and mark target synced
+                                if (voter.electorId != null && voter.electorId != finalElectorId) {
+                                    db.deleteVoterByElectorId(voter.electorId)
+                                }
+                                db.markExistingVoterAsSynced(finalElectorId, currentSyncTime)
+                            } else {
+                                db.markVoterAsSynced(finalElectorId, voter.uploadId, voter.tempElectorId, currentSyncTime)
+                            }
+                        }
+                    } catch (pkEx: Exception) {
+                        // Fallback: mark by original electorId without altering primary key
+                        try {
+                            db.markExistingVoterAsSynced(voter.electorId, currentSyncTime)
+                        } catch (_: Exception) {
+                        }
+                    }
                     voter.electorId = finalElectorId
                     voter.isDataUploaded = 1
                     voter.isSyncToServer = 1

@@ -148,8 +148,8 @@ class SyncV2Worker(
                 )
             }
 
-            // STEP 2A: DATA SYNC - All pending voter records
-            val unsyncedVoters = db.updatedDataOnlyVotersList ?: emptyList()
+            // STEP 2A: DATA SYNC - Exact Ward-scoped pending voter records (matches Schedule & Field Tally)
+            val unsyncedVoters = SyncReportGenerator.getWardPendingDataVoters(appContext, filterType)
             if (unsyncedVoters.isNotEmpty()) {
                 val origStatusMap = HashMap<Int, String>()
                 unsyncedVoters.forEach { v ->
@@ -227,8 +227,8 @@ class SyncV2Worker(
                 }
             }
 
-            // STEP 2B: IMAGES SYNC - Voter profile photos & Form 11 images
-            val votersWithImages = db.updatedImageOnlyVotersList ?: emptyList()
+            // STEP 2B: IMAGES SYNC - Ward-scoped voter profile photos & Form 11 images
+            val votersWithImages = SyncReportGenerator.getWardPendingImageVoters(appContext, filterType)
             if (votersWithImages.isNotEmpty()) {
                 var imgIndex = 0
                 for (voter in votersWithImages) {

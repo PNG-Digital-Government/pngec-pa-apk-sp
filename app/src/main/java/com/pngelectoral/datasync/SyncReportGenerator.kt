@@ -163,16 +163,19 @@ object SyncReportGenerator {
         )
     }
 
-    fun generateFieldTallySummaryPdf(
+    /**
+     * Returns the exact Ward-scoped pending data voters (matching Working Roll & Field Tally Summary).
+     */
+    fun getWardPendingDataVoters(
         context: Context,
         filterType: String = ApiConstants.PNGEC_GEO_STRUCTURE
-    ): ReportOutput {
+    ): List<VotersList> {
         val appCtx = context.applicationContext
         val db = DatabaseClient.getInstance(appCtx).appDatabase.votersListDao()
         val wc = resolveWardContext(appCtx, filterType)
         val statusList = listOf(appCtx.getString(R.string.old))
 
-        val updatedList: List<VotersList> = try {
+        return try {
             if (wc.wardId > 0) {
                 if (wc.locationId == 0) {
                     if (!wc.isMka) {
@@ -201,6 +204,83 @@ object SyncReportGenerator {
         } catch (_: Exception) {
             db.updatedDataOnlyVotersList ?: emptyList()
         }
+    }
+
+    /**
+     * Returns Ward-scoped voters that have pending profile or Form 11 images to upload.
+     */
+    fun getWardPendingImageVoters(
+        context: Context,
+        filterType: String = ApiConstants.PNGEC_GEO_STRUCTURE
+    ): List<VotersList> {
+        val appCtx = context.applicationContext
+        val db = DatabaseClient.getInstance(appCtx).appDatabase.votersListDao()
+        val wc = resolveWardContext(appCtx, filterType)
+        val allPendingImages = db.updatedImageOnlyVotersList ?: emptyList()
+        if (wc.wardId <= 0) return allPendingImages
+
+        return allPendingImages.filter { v ->
+            val matchesDistrict = wc.districtId <= 0 || if (wc.isMka) {
+                v.mkaDistrictId == wc.districtId || v.districtId == wc.districtId
+            } else {
+                v.districtId == wc.districtId
+            }
+            val matchesLlg = wc.llgId <= 0 || if (wc.isMka) {
+                v.mkaLlgId == wc.llgId || v.llgId == wc.llgId
+            } else {
+                v.llgId == wc.llgId
+            }
+            val matchesWard = if (wc.isMka) {
+                v.mkaWardId == wc.wardId || v.wardId == wc.wardId
+            } else {
+                v.wardId == wc.wardId
+            }
+            val matchesLoc = wc.locationId <= 0 || if (wc.isMka) {
+                v.mkaLocationId == wc.locationId || v.locationId == wc.locationId
+            } else {
+                v.locationId == wc.locationId
+            }
+            matchesDistrict && matchesLlg && matchesWard && matchesLoc
+        }
+    }
+
+    /**
+     * Checks that every voter in the selected Ward has both a valid Gender and Date of Birth before sync.
+     */
+    fun getWardVotersMissingGenderOrDob(
+        context: Context,
+        filterType: String = ApiConstants.PNGEC_GEO_STRUCTURE
+    ): List<VotersList> {
+        val appCtx = context.applicationContext
+        val db = DatabaseClient.getInstance(appCtx).appDatabase.votersListDao()
+        val wc = resolveWardContext(appCtx, filterType)
+        if (wc.wardId <= 0) return emptyList()
+
+        return try {
+            if (wc.isMka) {
+                db.getMkaWardVotersMissingGenderOrDob(wc.districtId, wc.llgId, wc.wardId) ?: emptyList()
+            } else if (wc.locationId > 0) {
+                db.getLocationVotersMissingGenderOrDob(
+                    wc.provinceId, wc.districtId, wc.llgId, wc.wardId, wc.locationId
+                ) ?: emptyList()
+            } else {
+                db.getWardVotersMissingGenderOrDob(
+                    wc.provinceId, wc.districtId, wc.llgId, wc.wardId
+                ) ?: emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun generateFieldTallySummaryPdf(
+        context: Context,
+        filterType: String = ApiConstants.PNGEC_GEO_STRUCTURE
+    ): ReportOutput {
+        val appCtx = context.applicationContext
+        val db = DatabaseClient.getInstance(appCtx).appDatabase.votersListDao()
+        val wc = resolveWardContext(appCtx, filterType)
+        val updatedList: List<VotersList> = getWardPendingDataVoters(appCtx, filterType)
 
         val photoList: List<VotersList> = try {
             if (wc.wardId > 0) {

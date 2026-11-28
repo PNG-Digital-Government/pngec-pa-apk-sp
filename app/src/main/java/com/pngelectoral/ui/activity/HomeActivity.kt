@@ -31,6 +31,7 @@ import com.pngelectoral.databinding.ItemHomeBinding
 import com.pngelectoral.datasync.BackgroundJobTracker
 import com.pngelectoral.datasync.DailySyncReportHelper
 import com.pngelectoral.datasync.DownloadNewVotersSyncService
+import com.pngelectoral.datasync.SyncReportGenerator
 import com.pngelectoral.datasync.SyncV2Worker
 import com.pngelectoral.ui.adapter.GenericAdapter
 import com.pngelectoral.ui.model.DPOUserData
@@ -496,11 +497,27 @@ class HomeActivity : BaseActivity(), CoroutineScope {
             getString(R.string.sync) -> {
 
                 launch(Dispatchers.Main) {
-                    val result: List<VotersList>? = withContext(Dispatchers.IO) {
-                        validateRollAndSync()
+                    val validation = withContext(Dispatchers.IO) {
+                        val clanGenderNull = validateRollAndSync()
+                        val missingGenderOrDob = SyncReportGenerator.getWardVotersMissingGenderOrDob(
+                            this@HomeActivity,
+                            ApiConstants.PNGEC_GEO_STRUCTURE
+                        )
+                        Pair(clanGenderNull, missingGenderOrDob)
                     }
 
-                    if (!result.isNullOrEmpty()) {
+                    val result = validation.first
+                    val missingGenderOrDob = validation.second
+
+                    if (missingGenderOrDob.isNotEmpty()) {
+                        alert(
+                            "${missingGenderOrDob.size} voter record(s) in the selected ward are missing Gender or Date of Birth.\n\n" +
+                                "Both Gender and Date of Birth are required for voting. Please update those records in Working Roll before syncing."
+                        ) {
+                            title = "Gender / Date of Birth Required"
+                            okButton { }
+                        }.show()
+                    } else if (!result.isNullOrEmpty()) {
                         alert(getString(R.string.gender_clan_null_message_sync)) {
                             okButton {
                             }
