@@ -122,6 +122,12 @@ class SyncV2Worker(
             // STEP 0 & 1 (Once per schedule): Register start notification + generate pre-sync Field Tally Summary Report
             val isFirstRunForSchedule = BackgroundJobTracker.claimStartNotificationForSchedule(appContext, scheduleId)
             if (isFirstRunForSchedule) {
+                BackgroundJobTracker.updateSchedule(
+                    context = appContext,
+                    scheduleId = scheduleId,
+                    status = "RUNNING",
+                    dateStarted = BackgroundJobTracker.nowFormatted()
+                )
                 BackgroundJobTracker.recordEvent(
                     context = appContext,
                     category = "SYNC",
@@ -450,6 +456,8 @@ class SyncV2Worker(
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
             .build()

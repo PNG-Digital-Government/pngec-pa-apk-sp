@@ -42,12 +42,23 @@ object SyncV2Manager {
             }
         }
 
-        // 2. Build Batch Request
+        // 2. Build Batch Request (send electorId = 0 for NEW voters so backend generates real ElectorId,
+        // while keeping original local electorId in `voters` until markVoterAsSynced replaces it)
+        val gson = com.google.gson.Gson()
+        val payloadVoters = voters.map { v ->
+            if (v.status.equals("NEW", ignoreCase = true) || v.status.equals("INSERT", ignoreCase = true)) {
+                val copy = gson.fromJson(gson.toJson(v), VotersList::class.java)
+                copy.electorId = 0L
+                copy
+            } else {
+                v
+            }
+        }
         val batchRequest = SyncV2BatchRequest(
             userId = userId,
             deviceId = deviceId,
             actionType = actionType,
-            voters = voters
+            voters = payloadVoters
         )
 
         // 3. Execute Retrofit Call synchronously in coroutine

@@ -72,7 +72,7 @@ object BackgroundJobTracker {
     private val _schedulesUpdated = MutableLiveData(0L)
     val schedulesUpdated: LiveData<Long> = _schedulesUpdated
 
-    private fun nowFormatted(): String =
+    fun nowFormatted(): String =
         SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date())
 
     fun updateDownloadProgress(isRunning: Boolean, percent: Int, message: String) {
@@ -127,6 +127,7 @@ object BackgroundJobTracker {
         context: Context,
         scheduleId: String,
         status: String,
+        dateStarted: String? = null,
         dateCompleted: String? = null,
         recordsAffected: String? = null,
         fieldTallyReportPath: String? = null,
@@ -143,6 +144,7 @@ object BackgroundJobTracker {
             val obj = arr.optJSONObject(i) ?: continue
             if (obj.optString("scheduleId") == scheduleId) {
                 obj.put("status", status)
+                if (dateStarted != null) obj.put("dateStarted", dateStarted)
                 if (dateCompleted != null) obj.put("dateCompleted", dateCompleted)
                 if (recordsAffected != null) obj.put("recordsAffected", recordsAffected)
                 if (!fieldTallyReportPath.isNullOrEmpty()) obj.put("fieldTallyReportPath", fieldTallyReportPath)

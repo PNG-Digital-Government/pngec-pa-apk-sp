@@ -159,7 +159,10 @@ object DailySyncReportHelper {
         val entries = getTodayEntries(context)
         if (entries.isEmpty()) return ""
 
-        val fileName = "Daily_Sync_Summary_${todayFileStamp()}.pdf"
+        val stamp = todayFileStamp()
+        val uniqueSuffix = SimpleDateFormat("HHmmss", Locale.US).format(Date())
+        val fileName = "Daily_Sync_Summary_${stamp}.pdf"
+        val uniqueFileName = "Daily_Sync_Summary_${stamp}_${uniqueSuffix}.pdf"
         val candidateFiles = listOf(
             File(
                 File(
@@ -172,7 +175,11 @@ object DailySyncReportHelper {
                 File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), REPORT_SUBDIR),
                 fileName
             ),
-            File(File(context.cacheDir, REPORT_SUBDIR), fileName)
+            File(
+                File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), REPORT_SUBDIR),
+                uniqueFileName
+            ),
+            File(File(context.cacheDir, REPORT_SUBDIR), uniqueFileName)
         )
 
         var outputFile: File? = null
@@ -180,7 +187,9 @@ object DailySyncReportHelper {
         for (candidate in candidateFiles) {
             try {
                 candidate.parentFile?.let { if (!it.exists()) it.mkdirs() }
-                if (candidate.exists()) candidate.delete()
+                if (candidate.exists() && !candidate.delete()) {
+                    continue
+                }
                 val writer = PdfWriter(candidate)
                 pdfDocument = PdfDocument(writer)
                 outputFile = candidate

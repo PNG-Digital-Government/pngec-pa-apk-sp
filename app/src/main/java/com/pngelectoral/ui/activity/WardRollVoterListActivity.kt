@@ -1203,6 +1203,15 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
 
     private fun searchVotersListUsingPersistedFilterValues(votersList: MutableList<VotersList>) {
         if (votersList.size > 0) {
+            // Keep newly enrolled voters (status == NEW) at the top, newest first; preserve alphabetical order for the rest.
+            val newVoters = votersList.filter { it.status.equals("NEW", ignoreCase = true) }
+                .sortedByDescending { it.posted ?: "" }
+            if (newVoters.isNotEmpty()) {
+                val existingVoters = votersList.filterNot { it.status.equals("NEW", ignoreCase = true) }
+                votersList.clear()
+                votersList.addAll(newVoters)
+                votersList.addAll(existingVoters)
+            }
             setWardRollVotersListAdapter(votersList)
             if (clickedVoterPosition == 0 || clickedVoterPosition == votersList.size - 1) {
                 binding?.rvWardRollVotersList?.smoothScrollToPosition(clickedVoterPosition)

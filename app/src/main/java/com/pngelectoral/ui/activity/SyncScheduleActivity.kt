@@ -287,11 +287,13 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
             val tvVoterLocation = cardView.findViewById<TextView>(R.id.tvVoterLocation)
             val tvVoterStatus = cardView.findViewById<TextView>(R.id.tvVoterStatus)
 
+            val isUnsyncedNewTempId = voter.status.equals("NEW", ignoreCase = true) &&
+                (voter.electorId <= 0L || voter.electorId > 1000000000000L)
             val fullName = listOf(
                 CommonMethods.getVoterDetails(voter.fName),
                 CommonMethods.getVoterDetails(voter.lName)
             ).filter { it.isNotBlank() && it != "-" }.joinToString(" ").ifBlank {
-                "Elector #${voter.electorId}"
+                if (isUnsyncedNewTempId) "New Voter" else "Elector #${voter.electorId}"
             }
             val genderCode = when (CommonMethods.getVoterDetails(voter.gender).trim().uppercase()) {
                 "MALE", "M" -> " (M)"
@@ -300,12 +302,10 @@ class SyncScheduleActivity : BaseActivity(), CoroutineScope {
             }
             tvVoterName.text = "$fullName$genderCode"
 
-            val idNumber = if (voter.electorId > 0 && voter.electorId <= 1000000000000L) {
-                voter.electorId.toString()
-            } else if (voter.electorId > 0) {
-                voter.electorId.toString()
-            } else {
+            val idNumber = if (isUnsyncedNewTempId || voter.electorId <= 0L) {
                 "0"
+            } else {
+                voter.electorId.toString()
             }
             tvVoterId.text = "ID - $idNumber"
 

@@ -1042,29 +1042,42 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                     textSize = 11.5f
                     isAllCaps = false
                     setOnClickListener {
-                        dialog.dismiss()
                         if (syncedTodayCount > 0) {
+                            CommonMethods.showProgress(this@HomeActivity)
                             launch(Dispatchers.Main) {
                                 try {
                                     val pdfPath = withContext(Dispatchers.IO) {
                                         DailySyncReportHelper.generateConsolidatedDailyPdf(this@HomeActivity)
                                     }
+                                    CommonMethods.hideProgress()
+                                    dialog.dismiss()
                                     if (pdfPath.isNotEmpty() && File(pdfPath).exists()) {
                                         openSyncReportFile(pdfPath)
                                     } else if (lastReportPath.isNotEmpty() && File(lastReportPath).exists()) {
                                         openSyncReportFile(lastReportPath)
                                     } else {
-                                        Toast.makeText(this@HomeActivity, "No sync report available yet today.", Toast.LENGTH_SHORT).show()
+                                        AlertDialog.Builder(this@HomeActivity)
+                                            .setTitle("Today's Report")
+                                            .setMessage("No sync report file could be generated or found yet today.")
+                                            .setPositiveButton("OK", null)
+                                            .show()
                                     }
                                 } catch (e: Exception) {
+                                    CommonMethods.hideProgress()
+                                    dialog.dismiss()
                                     if (lastReportPath.isNotEmpty() && File(lastReportPath).exists()) {
                                         openSyncReportFile(lastReportPath)
                                     } else {
-                                        Toast.makeText(this@HomeActivity, "Unable to generate report: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                                        AlertDialog.Builder(this@HomeActivity)
+                                            .setTitle("Today's Report Error")
+                                            .setMessage("Unable to generate report: ${e.localizedMessage ?: "Unknown error"}")
+                                            .setPositiveButton("OK", null)
+                                            .show()
                                     }
                                 }
                             }
                         } else {
+                            dialog.dismiss()
                             openSyncReportFile(lastReportPath)
                         }
                     }
@@ -1133,7 +1146,11 @@ class HomeActivity : BaseActivity(), CoroutineScope {
             }
             startActivity(Intent.createChooser(intent, "Open Sync Summary Report"))
         } catch (e: Exception) {
-            Toast.makeText(this, "No PDF viewer installed. Report saved at: $path", Toast.LENGTH_LONG).show()
+            AlertDialog.Builder(this)
+                .setTitle("Unable to Open PDF")
+                .setMessage("Could not open PDF (${e.localizedMessage ?: "No PDF viewer"}).\n\nSaved at:\n$path")
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 
