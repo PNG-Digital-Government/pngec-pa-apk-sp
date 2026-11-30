@@ -445,8 +445,10 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
             "All",
             "Male",
             "Female",
-            "Other"
-
+            "Other",
+            "Null Gender",
+            "Null Clan",
+            "Null / Invalid DOB"
         )
         val builder = AlertDialog.Builder(this)
         builder.setItems(items) { _, item ->
@@ -557,6 +559,7 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
 
     private var searchedClanId = 0
     private var searchedLastName = ""
+    private var selectedDobFilter = "All"
     private var searchedFirstName = ""
     private var searchedElectorId = ""
     private var selectedGender = ""
@@ -566,16 +569,17 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
         searchedLastName = binding?.etLastName?.text.toString().trim()
         searchedFirstName = binding?.etFirstName?.text.toString().trim()
         searchedElectorId = binding?.etElectorId?.text.toString().trim()
+        val specialFilter = binding?.etGender?.text.toString()
         selectedGender = when {
-            binding?.etGender?.text.toString() == "Male" -> {
+            specialFilter == "Male" -> {
                 "M"
             }
 
-            binding?.etGender?.text.toString() == "Female" -> {
+            specialFilter == "Female" -> {
                 "F"
             }
 
-            binding?.etGender?.text.toString() == "Other" -> {
+            specialFilter == "Other" -> {
                 "Other"
             }
 
@@ -618,7 +622,30 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
             }
             val wardRollVotersList = mutableListOf<VotersList>()
             if (result != null) {
-                wardRollVotersList.addAll(result)
+                val specialFilter = binding?.etGender?.text?.toString().orEmpty()
+                val filteredResult = when (specialFilter) {
+                    "Null Gender" -> result.filter { v ->
+                        CommonMethods.getVoterDetails(v.gender).trim().lowercase() !in listOf("m", "f", "male", "female")
+                    }
+                    "Null Clan" -> result.filter { v ->
+                        (v.clanId == null || v.clanId == 0) && CommonMethods.getVoterDetails(v.clanName).isBlank()
+                    }
+                    "Null / Invalid DOB" -> result.filter { v ->
+                        isNullOrInvalidDob(v.dob)
+                    }
+                    else -> result
+                }
+                val afterDobFilter = when (selectedDobFilter) {
+                    "Null" -> filteredResult.filter { v ->
+                        val raw = v.dob?.trim().orEmpty()
+                        raw.isEmpty() || raw == "-" || raw.startsWith("0001") || raw.endsWith("0001")
+                    }
+                    "Invalid" -> filteredResult.filter { v ->
+                        isNullOrInvalidDob(v.dob)
+                    }
+                    else -> filteredResult
+                }
+                wardRollVotersList.addAll(afterDobFilter)
             }
             if (wardRollVotersList.isEmpty() && (searchedFirstName.isNotEmpty() || searchedLastName.isNotEmpty() || searchedElectorId.isNotEmpty() || selectedGender.isNotEmpty())) {
                 val allCached = withContext(Dispatchers.IO) { dataBaseInstance.votersListDao().all }
@@ -633,6 +660,25 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
             setWardRollVotersListAdapter(wardRollVotersList)
         }
 
+    }
+
+    private fun isNullOrInvalidDob(dobRaw: String?): Boolean {
+        val raw = dobRaw?.trim().orEmpty()
+        if (raw.isEmpty() || raw == "-" || raw.startsWith("0001") || raw.endsWith("0001")) return true
+        val datePart = raw.substringBefore("T").trim()
+        val formats = listOf("yyyy-MM-dd", "dd-MM-yyyy", "dd/MM/yyyy", "MM/dd/yyyy")
+        for (fmt in formats) {
+            try {
+                val sdf = java.text.SimpleDateFormat(fmt, java.util.Locale.US).apply { isLenient = false }
+                val parsed = sdf.parse(datePart) ?: continue
+                val cal = java.util.Calendar.getInstance().apply { time = parsed }
+                val year = cal.get(java.util.Calendar.YEAR)
+                if (year < 1900 || parsed.after(java.util.Date())) return true
+                return false
+            } catch (_: Exception) {
+            }
+        }
+        return true
     }
 
     private fun checkGenderAndAddResult(downloadedVotersList: VotersList): Boolean {
@@ -778,6 +824,17 @@ class WardRollVoterListActivity : BaseActivity(), CoroutineScope {
         statusAdapter = prepareStatusAdapter()
         bindingFilterScreen?.rvStatusList!!.layoutManager = statusListLayoutManager
         bindingFilterScreen?.rvStatusList!!.adapter = statusAdapter
+
+        bindingFilterScreen?.etDob?.text = selectedDobFilter
+        bindingFilterScreen?.rlDob?.setOnClickListener {
+            val dobOptions = arrayOf<CharSequence>("All", "Null", "Invalid")
+            AlertDialog.Builder(this)
+                .setItems(dobOptions) { _, idx ->
+                    selectedDobFilter = dobOptions[idx].toString()
+                    bindingFilterScreen?.etDob?.text = selectedDobFilter
+                }
+                .show()
+        }
 
         bindingFilterScreen?.rlLocation?.setOnClickListener {
             when (filterType) {

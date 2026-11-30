@@ -231,6 +231,24 @@ class HomeActivity : BaseActivity(), CoroutineScope {
         binding?.rvHomeMenu?.adapter = homeMenuAdapter
     }
 
+    private fun isNullOrInvalidDobHome(dobRaw: String?): Boolean {
+        val raw = dobRaw?.trim().orEmpty()
+        if (raw.isEmpty() || raw == "-" || raw.startsWith("0001") || raw.endsWith("0001")) return true
+        val datePart = raw.substringBefore("T").trim()
+        val formats = listOf("yyyy-MM-dd", "dd-MM-yyyy", "dd/MM/yyyy", "MM/dd/yyyy")
+        for (fmt in formats) {
+            try {
+                val sdf = java.text.SimpleDateFormat(fmt, java.util.Locale.US).apply { isLenient = false }
+                val parsed = sdf.parse(datePart) ?: continue
+                val cal = java.util.Calendar.getInstance().apply { time = parsed }
+                if (cal.get(java.util.Calendar.YEAR) < 1900 || parsed.after(java.util.Date())) return true
+                return false
+            } catch (_: Exception) {
+            }
+        }
+        return true
+    }
+
     private fun navigateToClickedModule(menuItem: String?) {
 
         when (menuItem) {
@@ -241,7 +259,25 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                         validateRollAndSync()
                     }
 
-                    if (!result.isNullOrEmpty()) {
+                    val effectiveFilterType = if (securedSharedPreferenceWrapper.getString(
+                            ApiConstants.ROLE, ""
+                        ) == ApiConstants.ROLE_MKA || (loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0) > 0
+                    ) ApiConstants.MKA_GEO_STRUCTURE else ApiConstants.PNGEC_GEO_STRUCTURE
+                    val hasMissingGenderOrDob = withContext(Dispatchers.IO) {
+                        if (SyncReportGenerator.getWardVotersMissingGenderOrDob(this@HomeActivity, effectiveFilterType).isNotEmpty()) {
+                            true
+                        } else {
+                            val wc = SyncReportGenerator.resolveWardContext(this@HomeActivity, effectiveFilterType)
+                            val allVoters = dataBaseInstance.votersListDao().all ?: emptyList()
+                            allVoters.any { v ->
+                                val inWard = wc.wardId <= 0 || v.wardId == wc.wardId || v.mkaWardId == wc.wardId
+                                val missingClan = (v.clanId == null || v.clanId == 0) && CommonMethods.getVoterDetails(v.clanName).isBlank()
+                                val missingGender = CommonMethods.getVoterDetails(v.gender).trim().lowercase() !in listOf("m", "f", "male", "female")
+                                inWard && (missingClan || missingGender || isNullOrInvalidDobHome(v.dob))
+                            }
+                        }
+                    }
+                    if (!result.isNullOrEmpty() || hasMissingGenderOrDob) {
                         alert(getString(R.string.gender_clan_null_message)) {
                             okButton {
                                 if (provinceName == "NATIONAL CAPITAL DISTRICT") {
@@ -349,7 +385,26 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                 ){
                     intent.putExtra(ApiConstants.FILTER_TYPE,ApiConstants.PNGEC_GEO_STRUCTURE)
                     intent.putExtra("CanEdit","NO")
-                    startActivity(intent)
+                    launch(Dispatchers.Main) {
+                        val hasIssues = withContext(Dispatchers.IO) {
+                            val res = validateRollAndSync()
+                            if (!res.isNullOrEmpty() || SyncReportGenerator.getWardVotersMissingGenderOrDob(this@HomeActivity, ApiConstants.PNGEC_GEO_STRUCTURE).isNotEmpty()) true
+                            else {
+                                val wc = SyncReportGenerator.resolveWardContext(this@HomeActivity, ApiConstants.PNGEC_GEO_STRUCTURE)
+                                (dataBaseInstance.votersListDao().all ?: emptyList()).any { v ->
+                                    val inWard = wc.wardId <= 0 || v.wardId == wc.wardId || v.mkaWardId == wc.wardId
+                                    val missingClan = (v.clanId == null || v.clanId == 0) && CommonMethods.getVoterDetails(v.clanName).isBlank()
+                                    val missingGender = CommonMethods.getVoterDetails(v.gender).trim().lowercase() !in listOf("m", "f", "male", "female")
+                                    inWard && (missingClan || missingGender || isNullOrInvalidDobHome(v.dob))
+                                }
+                            }
+                        }
+                        if (hasIssues) {
+                            alert(getString(R.string.gender_clan_null_message)) { okButton { startActivity(intent) } }.show()
+                        } else {
+                            startActivity(intent)
+                        }
+                    }
                 }
                 else
                     showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
@@ -374,7 +429,26 @@ class HomeActivity : BaseActivity(), CoroutineScope {
                 ){
                     val intent = Intent(this, WardRollVoterListActivity::class.java)
                     intent.putExtra(ApiConstants.FILTER_TYPE,ApiConstants.MKA_GEO_STRUCTURE)
-                    startActivity(intent)
+                    launch(Dispatchers.Main) {
+                        val hasIssues = withContext(Dispatchers.IO) {
+                            val res = validateRollAndSync()
+                            if (!res.isNullOrEmpty() || SyncReportGenerator.getWardVotersMissingGenderOrDob(this@HomeActivity, ApiConstants.MKA_GEO_STRUCTURE).isNotEmpty()) true
+                            else {
+                                val wc = SyncReportGenerator.resolveWardContext(this@HomeActivity, ApiConstants.MKA_GEO_STRUCTURE)
+                                (dataBaseInstance.votersListDao().all ?: emptyList()).any { v ->
+                                    val inWard = wc.wardId <= 0 || v.wardId == wc.wardId || v.mkaWardId == wc.wardId
+                                    val missingClan = (v.clanId == null || v.clanId == 0) && CommonMethods.getVoterDetails(v.clanName).isBlank()
+                                    val missingGender = CommonMethods.getVoterDetails(v.gender).trim().lowercase() !in listOf("m", "f", "male", "female")
+                                    inWard && (missingClan || missingGender || isNullOrInvalidDobHome(v.dob))
+                                }
+                            }
+                        }
+                        if (hasIssues) {
+                            alert(getString(R.string.gender_clan_null_message)) { okButton { startActivity(intent) } }.show()
+                        } else {
+                            startActivity(intent)
+                        }
+                    }
                 }
                 else
                     showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
@@ -385,40 +459,54 @@ class HomeActivity : BaseActivity(), CoroutineScope {
             }
 
             getString(R.string.new_enrolment) -> {
-                if(securedSharedPreferenceWrapper.getString(ApiConstants.ROLE,"") == ApiConstants.ROLE_DPO){
-                    if (provinceName == "NATIONAL CAPITAL DISTRICT") {
-                        if (securedSharedPreferenceWrapper.getString(
-                                ApiConstants.DPO_WORKING_ROLL_LOCATION,
-                                ""
-                            )
-                                .isNotEmpty()
-                        )
-                            startActivity(Intent(this, NewRegWardSelectionActivity::class.java))
-                        else
-                            showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_location_using_working_roll_filter_in_settings_menu))
-                    } else {
-                        if (securedSharedPreferenceWrapper.getString(
-                                ApiConstants.DPO_WORKING_ROLL_WARD,
-                                ""
-                            )
-                                .isNotEmpty()
-                        )
-                            startActivity(Intent(this, NewRegWardSelectionActivity::class.java))
-                        else
-                            showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
+                launch(Dispatchers.Main) {
+                    val effectiveFilterType = if (securedSharedPreferenceWrapper.getString(
+                            ApiConstants.ROLE, ""
+                        ) == ApiConstants.ROLE_MKA || (loggedInDPOUserData.mkaDistrict?.toIntOrNull() ?: 0) > 0
+                    ) ApiConstants.MKA_GEO_STRUCTURE else ApiConstants.PNGEC_GEO_STRUCTURE
+                    val hasIssues = withContext(Dispatchers.IO) {
+                        val result = validateRollAndSync()
+                        if (!result.isNullOrEmpty() || SyncReportGenerator.getWardVotersMissingGenderOrDob(this@HomeActivity, effectiveFilterType).isNotEmpty()) {
+                            true
+                        } else {
+                            val wc = SyncReportGenerator.resolveWardContext(this@HomeActivity, effectiveFilterType)
+                            val allVoters = dataBaseInstance.votersListDao().all ?: emptyList()
+                            allVoters.any { v ->
+                                val inWard = wc.wardId <= 0 || v.wardId == wc.wardId || v.mkaWardId == wc.wardId
+                                val missingClan = (v.clanId == null || v.clanId == 0) && CommonMethods.getVoterDetails(v.clanName).isBlank()
+                                val missingGender = CommonMethods.getVoterDetails(v.gender).trim().lowercase() !in listOf("m", "f", "male", "female")
+                                inWard && (missingClan || missingGender || isNullOrInvalidDobHome(v.dob))
+                            }
+                        }
                     }
-                }else{
-                    if (securedSharedPreferenceWrapper.getString(
-                            ApiConstants.DPO_WORKING_ROLL_WARD,
-                            ""
-                        )
-                            .isNotEmpty()
-                    )
-                        startActivity(Intent(this, NewRegWardSelectionActivity::class.java))
-                    else
-                        showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
+                    val proceedNewEnrolment = {
+                        if (securedSharedPreferenceWrapper.getString(ApiConstants.ROLE, "") == ApiConstants.ROLE_DPO) {
+                            if (provinceName == "NATIONAL CAPITAL DISTRICT") {
+                                if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_LOCATION, "").isNotEmpty())
+                                    startActivity(Intent(this@HomeActivity, NewRegWardSelectionActivity::class.java))
+                                else
+                                    showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_location_using_working_roll_filter_in_settings_menu))
+                            } else {
+                                if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "").isNotEmpty())
+                                    startActivity(Intent(this@HomeActivity, NewRegWardSelectionActivity::class.java))
+                                else
+                                    showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
+                            }
+                        } else {
+                            if (securedSharedPreferenceWrapper.getString(ApiConstants.DPO_WORKING_ROLL_WARD, "").isNotEmpty())
+                                startActivity(Intent(this@HomeActivity, NewRegWardSelectionActivity::class.java))
+                            else
+                                showSelectWorkingRollFilterAlert(getString(R.string.please_set_the_ward_using_working_roll_filter_in_settings_menu))
+                        }
+                    }
+                    if (hasIssues) {
+                        alert(getString(R.string.gender_clan_null_message)) {
+                            okButton { proceedNewEnrolment() }
+                        }.show()
+                    } else {
+                        proceedNewEnrolment()
+                    }
                 }
-
             }
 
             getString(R.string.transfer_in_enrolment) -> {

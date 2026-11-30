@@ -23,7 +23,7 @@ android {
         applicationId "com.pngelectoral"
         minSdkVersion 19
         targetSdkVersion 30
-        versionCode 26
+        versionCode 27
         versionName "2026.6.06"
         flavorDimensions "default"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

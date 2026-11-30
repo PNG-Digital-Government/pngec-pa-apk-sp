@@ -278,7 +278,7 @@
     <string name="issue_of_writ_date">Issue Of Writ Date</string>
     <string name="provisional_cutoff_date_saved_successfully">Provisional Cut-Off Date saved successfully</string>
     <string name="issue_of_writ_date_saved_successfully">Issue Of Writ Date saved successfully</string>
-    <string name="gender_clan_null_message">There are some electors with null gender and null clan. Please ensure these electors are corrected.</string>
+    <string name="gender_clan_null_message">There are some electors with null gender, null clan, or null/invalid date of birth. Please ensure these electors are corrected.</string>
     <string name="gender_clan_null_message_sync">There are some electors with null gender and null clan. Please ensure these electors are corrected before attempting to sync.</string>
     <string name="please_select_status">Please select status</string>
     <string name="can_not_update_this_voter_as_duplicate">Can\'t update this voter as duplicate</string>

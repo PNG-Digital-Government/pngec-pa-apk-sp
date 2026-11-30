@@ -222,6 +222,51 @@
 
                         </RelativeLayout>
 
+                        <androidx.appcompat.widget.AppCompatTextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/_10ssp"
+                            android:layout_marginTop="@dimen/_8ssp"
+                            android:fontFamily="@font/poppins_semibold"
+                            android:text="DOB"
+                            android:textColor="@color/color_22_22_22"
+                            android:textSize="@dimen/_16ssp" />
+
+                        <RelativeLayout
+                            android:id="@+id/rlDob"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/_5ssp"
+                            android:background="@drawable/voter_details_edit_text_background">
+
+                            <androidx.appcompat.widget.AppCompatTextView
+                                android:id="@+id/etDob"
+                                android:layout_width="match_parent"
+                                android:layout_height="@dimen/_35ssp"
+                                android:layout_toStartOf="@+id/ivDob"
+                                android:background="@null"
+                                android:fontFamily="@font/poppins_semibold"
+                                android:gravity="center_vertical"
+                                android:hint="All"
+                                android:paddingStart="@dimen/_10ssp"
+                                android:paddingEnd="@dimen/_10ssp"
+                                android:singleLine="true"
+                                android:text="All"
+                                android:textColor="@color/color_22_22_22"
+                                android:textSize="@dimen/_14ssp" />
+
+                            <androidx.appcompat.widget.AppCompatImageView
+                                android:id="@+id/ivDob"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_alignParentEnd="true"
+                                android:layout_centerVertical="true"
+                                android:layout_marginEnd="@dimen/_10ssp"
+                                android:src="@drawable/dropdown_arrow_h"
+                                android:tint="@color/color_22_22_22" />
+
+                        </RelativeLayout>
+
                     </LinearLayout>
 
                 </LinearLayout>

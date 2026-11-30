@@ -347,13 +347,13 @@ public interface VotersListDao {
     @Query("SELECT * FROM voterslist WHERE regionId = :filterRegionId AND provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND locationId = :filterLocationId AND( NULLIF(gender, '') is null  OR LOWER(gender) not in('f','m')) OR  clanId is null  ORDER BY LOWER(lName) ASC")
     List<VotersList> getLocationRollLocationFilteredVotersListIsClanGenderNull(int filterRegionId, int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId, int filterLocationId);
 
-    @Query("SELECT * FROM voterslist WHERE provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL) ORDER BY LOWER(lName) ASC")
+    @Query("SELECT * FROM voterslist WHERE provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL OR dob LIKE '%0001%') ORDER BY LOWER(lName) ASC")
     List<VotersList> getWardVotersMissingGenderOrDob(int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId);
 
-    @Query("SELECT * FROM voterslist WHERE provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND locationId = :filterLocationId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL) ORDER BY LOWER(lName) ASC")
+    @Query("SELECT * FROM voterslist WHERE provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND locationId = :filterLocationId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL OR dob LIKE '%0001%') ORDER BY LOWER(lName) ASC")
     List<VotersList> getLocationVotersMissingGenderOrDob(int filterProvinceId, int filterDistrictId, int filterLLGId, int filterWardId, int filterLocationId);
 
-    @Query("SELECT * FROM voterslist WHERE districtId = :filterDistrictId AND llgId = :filterLLGId AND mkaWardId = :filterWardId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL) ORDER BY LOWER(lName) ASC")
+    @Query("SELECT * FROM voterslist WHERE (mkaDistrictId = :filterDistrictId OR districtId = :filterDistrictId) AND (mkaLlgId = :filterLLGId OR llgId = :filterLLGId) AND mkaWardId = :filterWardId AND ((NULLIF(TRIM(gender), '') IS NULL OR LOWER(TRIM(gender)) NOT IN ('f', 'm', 'female', 'male')) OR NULLIF(TRIM(dob), '') IS NULL OR dob LIKE '%0001%') ORDER BY LOWER(lName) ASC")
     List<VotersList> getMkaWardVotersMissingGenderOrDob(int filterDistrictId, int filterLLGId, int filterWardId);
 
     @Query("SELECT * FROM voterslist WHERE regionId = :filterRegionId AND provinceId = :filterProvinceId AND districtId = :filterDistrictId AND llgId = :filterLLGId AND wardId = :filterWardId AND clanId = :clanId ORDER BY LOWER(lName) ASC")
